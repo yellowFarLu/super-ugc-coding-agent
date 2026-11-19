@@ -3,6 +3,7 @@ package com.dimension.codeassistant.template;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,7 @@ public class TemplateRegistry {
                 throw new IllegalStateException("duplicate template id: " + definition.id());
             }
         }
-        this.templates = Map.copyOf(map);
+        this.templates = Collections.unmodifiableMap(map);
     }
 
     /**

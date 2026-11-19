@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { CodePatch } from "./api";
 import { DiffPreview } from "./features/assistant/diff/DiffPreview";
+import { TemplateCard } from "./features/assistant/template/TemplateCard";
 import { VersionList } from "./features/assistant/version/VersionList";
 
-type Tab = "diff" | "version";
+type Tab = "diff" | "version" | "template";
 
 export function App() {
   const pendingPatch = readPendingPatch();
@@ -22,6 +23,13 @@ export function App() {
           采纳修改
         </button>
         <button
+          data-testid="tab-template"
+          className={tab === "template" ? "active" : ""}
+          onClick={() => setTab("template")}
+        >
+          模板
+        </button>
+        <button
           data-testid="tab-version"
           className={tab === "version" ? "active" : ""}
           onClick={() => setTab("version")}
@@ -37,6 +45,8 @@ export function App() {
           <p className="muted">没有待应用的修改</p>
         ))}
 
+      {tab === "template" && <TemplateCard />}
+
       {tab === "version" && <VersionList />}
     </main>
   );
@@ -46,6 +56,9 @@ function initialTab(patch: CodePatch | null): Tab {
   const requested = new URLSearchParams(window.location.search).get("tab");
   if (requested === "version") {
     return "version";
+  }
+  if (requested === "template") {
+    return "template";
   }
   return patch ? "diff" : "version";
 }

@@ -103,6 +103,64 @@ export function projectId(): string {
   return import.meta.env.VITE_PROJECT_ID ?? "default-project";
 }
 
+export type TemplateParam = {
+  name: string;
+  label: string;
+  type: "STRING" | "NUMBER" | "BOOLEAN" | "VARIABLE";
+  required: boolean;
+  defaultValue: string | null;
+  group: string | null;
+};
+
+export type TemplateDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  targetFile: string;
+  params: TemplateParam[];
+};
+
+export type AssembleResult = {
+  templateId: string;
+  applied: boolean;
+  warnings: string[];
+  snapshotId: string;
+  applyRecordId: string;
+  renderedCode: string;
+};
+
+export async function listTemplates(): Promise<TemplateDefinition[]> {
+  const response = await fetch("/assistant/templates");
+  if (!response.ok) {
+    throw new Error(`加载模板失败: ${response.status}`);
+  }
+  return (await response.json()) as TemplateDefinition[];
+}
+
+export async function assembleTemplate(
+  templateId: string,
+  params: Record<string, string>
+): Promise<AssembleResult> {
+  const response = await fetch("/assistant/templates/assemble", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: "web-user",
+      sessionId: sessionId(),
+      turnId: crypto.randomUUID(),
+      templateId,
+      params,
+      confirmed: true
+    })
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const reason = body.reason ?? [body.missing, body.invalid].flat().filter(Boolean).join("、");
+    throw new ApplyError(body.error ?? "ASSEMBLE_FAILED", body.conflicts ?? [], reason);
+  }
+  return body as AssembleResult;
+}
+
 function sessionId(): string {
   const key = "assistant.sessionId";
   const existing = window.localStorage.getItem(key);
