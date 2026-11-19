@@ -1,0 +1,10 @@
+{"input":"给角色加一个每日签到奖励，重复签到要拦截。","expected":"输出 Lua 代码块；包含日期持久化、当日去重与奖励发放；仅使用已确认 API，不确定处显式标注。","goldenDocs":["course/995"],"category":"codegen"}
+{"input":"写一个对话结束后自动切换背景音乐的代码。","expected":"输出 Lua 代码块，说明音频资源导入与播放接口；无法确认的接口明确标注。","goldenDocs":[],"category":"codegen"}
+{"input":"这个报错怎么改：attempt to call a nil value (global 'ShowUI')","expected":"说明 ShowUI 未定义或未注册，给出排查顺序与修正代码块，不虚构平台函数。","goldenDocs":[],"category":"fix"}
+{"input":"事件回调里读取的变量一直是 nil，帮我排查。","expected":"给出作用域与初始化顺序的排查步骤，输出修正后的代码块。","goldenDocs":[],"category":"fix"}
+{"input":"怎么获取当前选择的分支 ID？","expected":"给出可确认的接口用法；若无法确认，明确说明并建议查阅官方文档。","goldenDocs":[],"category":"api_query"}
+{"input":"如何在脚本里修改角色立绘？","expected":"给出立绘切换的代码方式，说明素材 resId 来源，不编造接口。","goldenDocs":[],"category":"api_query"}
+{"input":"生成一个带分页的背包界面模板。","expected":"输出包含 UI 绑定与分页逻辑的模板代码块；素材 resId 标注为待填写。","goldenDocs":["course/995"],"category":"template"}
+{"input":"做一个带冷却倒计时的技能按钮模板。","expected":"输出模板代码块，包含冷却变量、倒计时展示与点击拦截；缺失素材需标注。","goldenDocs":[],"category":"template"}
+{"input":"把这张 UI 截图还原成编辑器界面结构。","expected":"说明截图输入要求，输出 UI 结构说明与代码块；无法识别元素明确标注。","goldenDocs":["course/977"],"category":"screenshot"}
+{"input":"这个界面截图里按钮错位，怎么描述才能让模型准确还原？","expected":"给出可执行的描述方法（层级、锚点、间距），不承诺无依据的还原精度。","goldenDocs":["course/977"],"category":"screenshot"}
