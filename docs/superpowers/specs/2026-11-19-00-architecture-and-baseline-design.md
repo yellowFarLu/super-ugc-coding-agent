@@ -270,6 +270,15 @@ K1–K3 直接复用 wiki-Agent 已有能力：`RetrievalService`（查询改写
 
 > 任一假设被推翻，需回改对应 spec，不得按假设继续排期。
 
+### 10.1 阶段 0 核实结论（2026-11-19）
+
+详见 `docs/superpowers/reports/phase0-current-state.md`。要点：
+
+- **A6 部分推翻**：现有助手读不到工程符号（B1 实测），"符号读取能力"不可依赖 → Phase 1 自建 `WebSocketEditorBridge` 与真实 `editor-host`。
+- **A8 坐实**：wiki-Agent 已有 `RetrievalService` 与 `@Tool`/`FunctionToolCallback`，但未暴露检索 HTTP 端点、无 MCP 依赖 → FC 路径需先补只读检索端点；MCP 为中期增量。
+- **A1/A2/A3/A5/A7 无法核实**（现有后端代码不可访问）：维持假设，但一律不作为"可复用现有能力"的依据，相关能力在本仓库自建。
+- 未决项 U1–U3（后端权限、bridge 协议、线上日志）记录在核实报告中，不阻塞本仓库实现。
+
 ---
 
 ## 11. 非目标
