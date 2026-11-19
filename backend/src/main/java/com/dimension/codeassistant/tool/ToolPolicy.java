@@ -24,4 +24,16 @@ public class ToolPolicy {
             case DANGER -> ToolDecision.deny("dangerous tool requires approval");
         };
     }
+
+    /**
+     * DANGER 工具在完成二次授权后才允许执行；其余沿用常规权限门。
+     */
+    public ToolDecision decideWithApproval(String userId, ToolDefinition tool, boolean approved) {
+        if (tool.permission() == ToolPermission.DANGER) {
+            return approved
+                    ? ToolDecision.allow("dangerous tool approved by second factor")
+                    : ToolDecision.deny("dangerous tool requires approval");
+        }
+        return decide(userId, tool);
+    }
 }
