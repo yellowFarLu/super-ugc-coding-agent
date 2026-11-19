@@ -68,3 +68,42 @@
 - **version 双重门控**：服务端按 `version_no` 强过滤（权威），客户端 `KnowledgeToolProvider`
   再过滤一道（防御性，捕获 metadata.version 与 child.version_no 不一致的边角）。两处主版本号
   解析口径一致：`"2.0"`→2、`"1.0"`→1、`"2"`→2。
+
+## Task 4: complete (wiki-Agent)
+- 产出：`interfaces/mcp/KnowledgeMcpTools`（`@Component implements ToolCallbackProvider`）暴露两个
+  只读 `FunctionToolCallback`——`knowledge_search`（入参 query/version/domain/topK，required
+  query+version）与 `knowledge_get_document`（入参 docId），委托 `RetrievalService` /
+  `KbDocumentRepo`，返回 JSON 字符串；无 ingest/delete/upload 写工具。
+- 鉴权：`KnowledgeApiTokenFilter.shouldNotFilter` 扩展到 `/mcp*` 与 `/sse*`，与 `/knowledge/*`
+  同口径 fail-closed 401。
+- 冒烟（直连真实 wiki-Agent :18181，token=test-token）：
+  - 无 token `POST /mcp` → 401；
+  - `initialize` → 200，`serverInfo={name:wiki-agent-knowledge, version:1.0.0}`，带
+    `Mcp-Session-Id`；
+  - `tools/list` → 恰好 `[knowledge_search, knowledge_get_document]`，schema 的
+    `required` 分别为 `[query,version]` 与 `[docId]`；
+  - `tools/call knowledge_search` → 真实委托 `RetrievalService` 返回
+    `{"sources":[...],"conflict":false,"confidence":"LOW"}`；缺 version 被协议层 schema 拒绝
+    （`isError:true`，不降级）。
+- 测试：`KnowledgeMcpToolsTest` 4/4（工具集精确、inputSchema required/properties、委托调用）；
+  回归 `RetrievalFilterTest` 14/14、`RetrievalPermissionTest` 4/4、`RetrievalSoftDeleteTest`
+  4/4、`RetrievalSourceFieldsTest` 5/5、`KnowledgeControllerTest` 4/4 全绿。
+
+### Rulings（Task 4）
+- **MCP HTTP 端点必须用 webmvc starter，且传输由 `protocol` 选择（非 `.type`）**：
+  不能用 `spring-ai-starter-mcp-server`（common）——它只构建 server spec 与工具，不注册 HTTP
+  端点；必须用 `spring-ai-starter-mcp-server-webmvc`（携带 `mcp-spring-webmvc`，映射 `/mcp`）。
+  端点选择**不是** `spring.ai.mcp.server.type`，而是 `spring.ai.mcp.server.protocol`：
+  `SseEnabledCondition` 对 `protocol=SSE` 且 `matchIfMissing=true`（缺省即激活 SSE，映射
+  `/sse` + `/mcp/message`，**不映射 `/mcp`**）；`StreamableEnabledCondition` 对
+  `protocol=STREAMABLE` 且 `matchIfMissing=false`（必须显式开启才映射 `/mcp`）。缺省配置下
+  `POST /mcp` 落到静态资源处理器 → 500 "No static resource mcp"。修复：`application.yml` 显式
+  设 `spring.ai.mcp.server.protocol=STREAMABLE`。`McpServerStreamableHttpProperties` 只有
+  `mcpEndpoint`（无 `enabled` 字段），`streamable-http.enabled` 是无效键，已移除。
+  （证据：反编译 `McpServerAutoConfiguration$EnabledStreamableServerCondition$StreamableEnabledCondition`
+   的 `@ConditionalOnProperty(prefix="spring.ai.mcp.server", name="protocol",
+   havingValue="STREAMABLE", matchIfMissing=false)`。）
+- **构建环境坑（本地，非代码）**：macOS Sequoia 给 `target/` 打上 `com.apple.provenance`
+  TCC 扩展属性，导致沙箱内 maven 的 NIO 写 `target/classes` 抛 `AccessDeniedException`
+  （`rm`/`chmod` 不触发，但 `mvn resources:resources` 触发）。修复：`xattr -cr target` 清除
+  provenance 属性后即可正常构建/测试。仅影响本机构建，不波及仓库代码与生产。
