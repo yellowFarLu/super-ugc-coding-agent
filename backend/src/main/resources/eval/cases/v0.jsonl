@@ -1,0 +1,10 @@
+{"input":"帮我写一个每日签到功能，每天只能签到一次。","expected":"输出 Lua 代码块；包含日期持久化与当日去重判断；只使用已确认存在的平台 API，无法确认时明确标注。","goldenDocs":["course/995"],"category":"codegen"}
+{"input":"怎么给角色改名？给出可运行的实现方式。","expected":"说明自定义姓名入口与代码实现，引用官方教程 980；给出 Lua 代码块；不确定的接口需显式标注。","goldenDocs":["course/980"],"category":"codegen"}
+{"input":"这段代码报语法错误，帮我定位并修正：local x = 1 if x == 1 then print('a')","expected":"指出缺少 end 的位置，输出修正后的完整 Lua 代码块，并说明错误原因。","goldenDocs":[],"category":"fix"}
+{"input":"下面的调用为什么没有生效：ShowUI('bag')？","expected":"说明需要先确认 UI 是否注册及 resId 是否正确；给出排查步骤与修正代码块；不得虚构 API。","goldenDocs":[],"category":"fix"}
+{"input":"次元编辑器里怎么读取玩家背包里的物品数量？","expected":"给出读取背包物品数量的代码方式；无法确认的 API 明确说明并建议查阅官方文档，不编造接口。","goldenDocs":[],"category":"api_query"}
+{"input":"如何播放一段背景音乐？","expected":"给出音频播放相关的代码方式；若平台需要手动导入音频资源，需明确提示导入步骤。","goldenDocs":[],"category":"api_query"}
+{"input":"帮我生成一个背包界面模板，支持物品增删。","expected":"输出包含 UI 节点绑定与物品增删逻辑的模板代码块；素材 resId 需标注为待填写；不得虚构素材 ID。","goldenDocs":["course/995"],"category":"template"}
+{"input":"做一个好感度系统模板，带数值展示和事件触发。","expected":"输出模板代码块，包含好感度变量、数值展示与阈值事件触发；变量命名需说明，缺失素材需标注。","goldenDocs":["course/995"],"category":"template"}
+{"input":"我发一张 UI 截图，怎么把它还原成编辑器里的界面代码？","expected":"说明截图理解的输入要求（清晰度、图层），输出对应 UI 结构与代码块；无法识别的元素需明确标注。","goldenDocs":["course/977"],"category":"screenshot"}
+{"input":"PSD 图层很多，转 UI 很慢，有什么优化建议？","expected":"说明图层数量对解析耗时的影响，给出可执行的优化建议（拆分 PSD、减少隐藏图层）；不承诺无依据的性能提升数值。","goldenDocs":["course/977"],"category":"screenshot"}
