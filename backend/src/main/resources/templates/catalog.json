@@ -1,0 +1,116 @@
+{
+  "templates": [
+    {
+      "id": "character_status",
+      "name": "角色状态变量",
+      "description": "声明角色状态变量并注册到工程符号表",
+      "targetFile": "script.lua",
+      "body": "local {{varName}} = {{initialValue}}\n",
+      "params": [
+        {
+          "name": "varName",
+          "label": "变量名",
+          "type": "VARIABLE",
+          "required": true,
+          "defaultValue": null,
+          "group": "基础"
+        },
+        {
+          "name": "initialValue",
+          "label": "初始值",
+          "type": "NUMBER",
+          "required": false,
+          "defaultValue": "100",
+          "group": "基础"
+        }
+      ],
+      "declaredVariables": [
+        {
+          "nameParam": "varName",
+          "type": "number",
+          "initialValueParam": "initialValue"
+        }
+      ]
+    },
+    {
+      "id": "dialogue_node",
+      "name": "对话节点",
+      "description": "生成一段带说话人与台词的对话节点",
+      "targetFile": "script.lua",
+      "body": "local {{nodeVar}} = {\n  speaker = \"{{speaker}}\",\n  text = \"{{text}}\"\n}\n",
+      "params": [
+        {
+          "name": "nodeVar",
+          "label": "节点变量名",
+          "type": "VARIABLE",
+          "required": true,
+          "defaultValue": null,
+          "group": "结构"
+        },
+        {
+          "name": "speaker",
+          "label": "说话人",
+          "type": "STRING",
+          "required": true,
+          "defaultValue": null,
+          "group": "内容"
+        },
+        {
+          "name": "text",
+          "label": "台词",
+          "type": "STRING",
+          "required": true,
+          "defaultValue": null,
+          "group": "内容"
+        }
+      ],
+      "declaredVariables": [
+        {
+          "nameParam": "nodeVar",
+          "type": "table",
+          "initialValueParam": null
+        }
+      ]
+    },
+    {
+      "id": "item_reward",
+      "name": "道具奖励",
+      "description": "发放道具数量并输出获得提示",
+      "targetFile": "script.lua",
+      "body": "local {{countVar}} = {{count}}\nif {{countVar}} > 0 then\n  print(\"{{label}}\")\nend\n",
+      "params": [
+        {
+          "name": "countVar",
+          "label": "数量变量名",
+          "type": "VARIABLE",
+          "required": true,
+          "defaultValue": null,
+          "group": "基础"
+        },
+        {
+          "name": "count",
+          "label": "数量",
+          "type": "NUMBER",
+          "required": true,
+          "defaultValue": null,
+          "group": "基础"
+        },
+        {
+          "name": "label",
+          "label": "提示文案",
+          "type": "STRING",
+          "required": false,
+          "defaultValue": "获得道具",
+          "group": "内容"
+        }
+      ],
+      "declaredVariables": [
+        {
+          "nameParam": "countVar",
+          "type": "number",
+          "initialValueParam": "count"
+        }
+      ]
+    }
+  ]
+}
