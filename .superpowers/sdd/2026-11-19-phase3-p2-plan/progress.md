@@ -133,3 +133,33 @@
 - **"空列表"与"取数失败"必须可区分**：`GovernanceItems.degraded` 标志位。wiki-Agent 真实运行时
   （库空）conflicts=[ ]、staleKnowledge=[ ] 但 degraded=false；不可达时 degraded=true。避免把
   降级误读为"无治理事项"。
+
+## Task 6: complete (ugc)
+- 产出：`eval/` 包新增 `EvalMetrics`（六项 RAGAS 指标，null=缺失）、`EvalRun`、`EvalGate`
+  （纯逻辑门禁，返回 `GateVerdict` PASS/FAIL/REPORT_ONLY + breaches）、`EvalGateProperties`
+  （`assistant.eval.gate.baseline.*` + `cron`，默认空基线 / cron="-" 禁用）、
+  `EvalAutoConfiguration`（`@EnableConfigurationProperties` 显式绑定）、`EvalRegressionScheduler`
+  （`@Scheduled(cron=...)`，默认不创建 Bean）。
+- 取数：调度器从 wiki-Agent `GET /api/metrics/ragas/runs` 取最新 runId，再
+  `GET /api/metrics/ragas/runs/{runId}` 取 `run` 节点（camelCase 指标），构造 `EvalRun` 交
+  `EvalGate.evaluate` 裁决，结果写日志供出口评审取证。任何上游异常只 warn，不阻断主链路。
+- 门禁规则（诚实口径）：① 无样本 / 指标全缺失 → REPORT_ONLY，缺失指标保持 null（不补 0.0 伪造
+  低分）；② 存在指标但无任何基线配置 → REPORT_ONLY（不伪造 PASS）；③ 对"有值且配置了基线"的
+  指标，value < baseline 记 breach → FAIL；等于基线不算低于；④ 无 breach → PASS。
+- 测试：`EvalGateTest` 5/5（纯逻辑：低于基线 FAIL、达标 PASS、无样本/缺指标/无基线 REPORT_ONLY
+  且不伪造分数）；`EvalRegressionSchedulerTest` 5/5（真实 HttpServer 对端：RAGAS JSON 解析→
+  门禁全链路 FAIL/PASS/REPORT_ONLY、空运行、对端 503 降级）。Spring 上下文加载通过
+  （`EvalCaseImporterTest` 全量上下文启动成功，默认 cron 下调度器 Bean 不创建）。
+
+### Rulings（Task 6）
+- **门禁指标取 RAGAS 六项，不取离线 EvalRunner 的七项计算器指标**：计划列出的
+  faithfulness/answer_relevancy/context_precision/context_recall/factual_correctness/
+  semantic_similarity 正是 wiki-Agent `RagasEvalRunEntity` 的字段（`/api/metrics/ragas/runs/{id}`）；
+  离线 `EvalRunner` 产出的是 fieldAccuracy/retrievalHit 等七项口径不同的指标，硬塞进六项基线会
+  造成语义错配。故门禁消费 RAGAS 运行；离线 EvalRunner 仍作为 wiki-Agent 自有子系统保留，不并入
+  本门禁。成本若错：门禁口径与计划列出的六项严格对齐，无张冠李戴。
+- **不伪造阈值、不伪造分数**：基线 `assistant.eval.gate.baseline.*` 默认空 → 未配置时一律
+  REPORT_ONLY（拿到首轮夜跑真实分数后再由运维写入基线）；缺失指标保持 null 不补 0.0，避免"缺数据
+  被判 FAIL"或"缺数据被当 PASS"。调度默认 `cron=-`（`@ConditionalOnExpression` 让 Bean 不创建，
+  避免 Spring 解析 "-"），运维显式配真实 cron 才触发。
+- **失败不阻断**：取数/解析/上游非 2xx 全部降级为 REPORT_ONLY 并 warn，调度器与 Agent 主链路隔离。
