@@ -9,3 +9,4 @@ dist/
 .e2e-project/
 test-results/
 playwright-report/
+tsconfig.tsbuildinfo
