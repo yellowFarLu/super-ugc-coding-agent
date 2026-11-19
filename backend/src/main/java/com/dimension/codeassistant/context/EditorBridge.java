@@ -27,5 +27,7 @@ public interface EditorBridge {
 
     RegisterResult registerVariable(VariableSpec spec);
 
+    boolean unregisterVariable(String name);
+
     String getDocument();
 }

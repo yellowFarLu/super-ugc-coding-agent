@@ -151,6 +151,13 @@ const handlers = {
     });
     writeProject(project);
     return { registered: true };
+  },
+  unregisterVariable(payload) {
+    const project = readProject();
+    const before = project.variables.length;
+    project.variables = project.variables.filter((item) => item.name !== payload.name);
+    writeProject(project);
+    return { removed: before !== project.variables.length };
   }
 };
 

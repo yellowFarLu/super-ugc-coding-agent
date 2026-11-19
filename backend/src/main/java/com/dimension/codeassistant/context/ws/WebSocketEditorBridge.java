@@ -95,6 +95,13 @@ public class WebSocketEditorBridge implements EditorBridge {
     }
 
     @Override
+    public boolean unregisterVariable(String name) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("name", name);
+        return call("unregisterVariable", payload).path("removed").asBoolean(false);
+    }
+
+    @Override
     public String getDocument() {
         return call("getDocument", null).path("content").asText();
     }
