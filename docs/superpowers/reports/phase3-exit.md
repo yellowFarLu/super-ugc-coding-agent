@@ -36,7 +36,9 @@
 | **K2** 治理：`GovernanceServiceTest` / `GovernanceServiceIT` | 单测（真实 HttpServer 对端）+ 直连真实 wiki-Agent IT | 5/5、1/1 |
 | **K3** 门禁：`EvalGateTest` / `EvalRegressionSchedulerTest` | 单测（真实 HttpServer 对端） | 5/5、5/5 |
 | 既有单测与集成测试（模板、澄清、会话、任务、记忆、观测、PSD 等） | 回归 | 88 单测 / 52 IT 全通过（1 项跳过为 `LiveChatIT`） |
-| Playwright `apply-patch` / `rollback` / `template` | 真实本地全栈 | 6/6 通过 |
+| Playwright `apply-patch` / `rollback` / `template` | 真实本地全栈（系统 Chrome） | 6/6 通过 |
+| 真实浏览器验收：工程面板 UI | 系统 Chrome 打开 `http://127.0.0.1:5173`（editor-host:7171 + 后端:8080 连真实 MySQL/Redis + wiki-Agent:18181） | 模板列表取自真实后端（3 个模板）；装配 `character_status` 后落盘 `script.lua`、`project.json` 注册 `liveHp`、版本历史出现 v1 快照 |
+| 真实浏览器验收：K2/K1 管理端端点 | 同上，浏览器直接访问经 Vite 代理的端点 | `/admin/knowledge/conflicts`、`/admin/knowledge/stale` 均返回 `{"items":[],"degraded":false}`（wiki-Agent 可达、库内确无待裁决项）；`/admin/cost/metrics` 返回真实事件/会话/缓存命中率（`tokenMetrics`、`costMetrics` 无样本时为 `missing`） |
 
 ## 3. 数据与限制
 
@@ -44,4 +46,4 @@
 - **Presidio 仅验证降级路径**：本机无 presidio-analyzer/anonymizer 服务。已实现真实 HTTP 客户端（`/analyze`、`/anonymize`），并在 `SafetyGatewayIT` 中以真实不可达端点验证“连接失败 → 正则兜底 → `degraded=true` + intercept 留痕”的生产降级路径，未使用桩。正式 PII 识别精度需在 compose 环境补测。
 - **前缀缓存**：`PromptLayout.staticPrefixFirst()` 只保证静态前缀在前，为模型侧 prompt caching 提供命中条件；实际命中率取决于 LLM provider 能力，当前未接入模型侧缓存计量，看板中 `token/cost` 无样本时输出 `missing`。
 - **压缩 A/B 待补测**：K3 门禁已就位，但基线默认空（拿到首轮夜跑真实 RAGAS 分数前一律 REPORT_ONLY）、本地无真实 RAGAS 分数样本，压缩不损质量的 A/B 仍未执行。因此压缩与限轮当前仅通过单测验证行为，**不应视为已获准全量上线**。
-- **前端未新增页面**：本期 O1/O3 仅暴露 `GET /admin/cost/metrics` 与管理端接口，未新增前端看板；Playwright 全量用于既有链路回归。
+- **前端未新增页面**：本期 O1/O3 仅暴露 `GET /admin/cost/metrics` 与管理端接口，未新增前端看板；Playwright 全量用于既有链路回归。K1 知识检索与 K3 评测门禁当前无前端入口（检索由助手工具调用、门禁由定时任务触发），真实浏览器仅能验收其管理端端点（K2 治理、成本看板），已按此口径完成验收。
