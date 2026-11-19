@@ -1,0 +1,18 @@
+{
+  "name": "editor-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "次元助手真实编辑器宿主（本地项目文件 + WebSocket bridge）",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "monaco-editor": "^0.52.2",
+    "vite": "^5.4.11"
+  }
+}
