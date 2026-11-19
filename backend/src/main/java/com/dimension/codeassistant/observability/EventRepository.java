@@ -59,6 +59,16 @@ public class EventRepository {
                 """, (rs, rowNum) -> map(rs), traceId);
     }
 
+    public List<TraceEvent> findBySessionId(String sessionId) {
+        return jdbcTemplate.query("""
+                SELECT event_id, trace_id, session_id, turn_id, stage, method,
+                       input_digest, output_digest, duration_ms, result, error_code
+                FROM trace_event
+                WHERE session_id = ?
+                ORDER BY seq
+                """, (rs, rowNum) -> map(rs), sessionId);
+    }
+
     public void deleteAll() {
         jdbcTemplate.update("DELETE FROM trace_event");
     }
