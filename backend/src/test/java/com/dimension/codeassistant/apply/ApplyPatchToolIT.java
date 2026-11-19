@@ -1,0 +1,186 @@
+package com.dimension.codeassistant.apply;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import com.dimension.codeassistant.apply.model.ApplyPatchRequest;
+import com.dimension.codeassistant.apply.model.ApplyPatchResult;
+import com.dimension.codeassistant.apply.model.CodePatch;
+import com.dimension.codeassistant.context.EditorBridge;
+import com.dimension.codeassistant.context.EditorBridgeException;
+import com.dimension.codeassistant.context.model.Position;
+import com.dimension.codeassistant.context.model.SymbolType;
+import com.dimension.codeassistant.context.model.VariableSpec;
+import com.dimension.codeassistant.snapshot.SnapshotRepository;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * 真实 editor-host + 真实 MySQL 验证写链路：权限门、冲突阻断、写后补偿与 ApplyRecord。
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/ugc_assistant_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8",
+        "spring.datasource.username=root",
+        "spring.datasource.password="
+})
+class ApplyPatchToolIT {
+
+    private static final String PROJECT_ID = "apply-tool-it";
+    private static final Process HOST;
+    private static final Path PROJECT_DIR;
+    private static final int PORT;
+
+    static {
+        try {
+            PROJECT_DIR = Path.of("target", "apply-tool-it-" + System.nanoTime()).toAbsolutePath();
+            Files.createDirectories(PROJECT_DIR);
+            PORT = freePort();
+            Path editorHostDir = Path.of("..", "editor-host").toAbsolutePath().normalize();
+            ProcessBuilder builder = new ProcessBuilder("node", "server.mjs")
+                    .directory(editorHostDir.toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            builder.environment().put("EDITOR_PORT", Integer.toString(PORT));
+            builder.environment().put("EDITOR_PROJECT_DIR", PROJECT_DIR.toString());
+            HOST = builder.start();
+            HOST.getOutputStream().close();
+            waitForPort(PORT);
+        } catch (Exception ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
+    }
+
+    @DynamicPropertySource
+    static void editorProperties(DynamicPropertyRegistry registry) {
+        registry.add("assistant.editor.ws-url", () -> "ws://127.0.0.1:" + PORT + "/editor");
+        registry.add("assistant.project-id", () -> PROJECT_ID);
+    }
+
+    @AfterAll
+    static void stopHost() throws InterruptedException {
+        HOST.destroy();
+        HOST.waitFor(5, TimeUnit.SECONDS);
+    }
+
+    @Autowired
+    private ApplyPatchTool applyPatchTool;
+
+    @Autowired
+    private ApplyRecordRepository applyRecords;
+
+    @Autowired
+    private SnapshotRepository snapshots;
+
+    @Autowired
+    private EditorBridge editorBridge;
+
+    @BeforeEach
+    void reset() throws IOException {
+        applyRecords.deleteAll();
+        snapshots.deleteAll();
+        Files.writeString(PROJECT_DIR.resolve("script.lua"), "", StandardCharsets.UTF_8);
+        Files.writeString(PROJECT_DIR.resolve("project.json"),
+                "{\"variables\":[],\"functions\":[],\"assets\":[],\"ui\":[]}", StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void conflict_blocks_write_and_records_nothing() throws IOException {
+        Files.writeString(PROJECT_DIR.resolve("project.json"), """
+                {"variables":[{"name":"hp","type":"number","initialValue":100}],
+                 "functions":[],"assets":[],"ui":[]}
+                """, StandardCharsets.UTF_8);
+
+        CodePatch patch = patch("local hp = 200\n", List.of(new VariableSpec("hp", "number", "200")));
+
+        assertThatThrownBy(() -> applyPatchTool.apply(request(patch, true)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("DUPLICATE_VARIABLE");
+
+        assertThat(applyRecords.count()).isZero();
+        assertThat(editorBridge.getDocument()).isEmpty();
+    }
+
+    @Test
+    void unconfirmed_write_is_blocked_before_any_change() {
+        CodePatch patch = patch("local atk = 10\n", List.of(new VariableSpec("atk", "number", "10")));
+
+        assertThatThrownBy(() -> applyPatchTool.apply(request(patch, false)))
+                .isInstanceOf(ConfirmationRequiredException.class);
+
+        assertThat(applyRecords.count()).isZero();
+        assertThat(editorBridge.getDocument()).isEmpty();
+    }
+
+    @Test
+    void confirmed_write_inserts_registers_snapshots_and_records_applied() {
+        String code = "local atk = 10\n";
+        CodePatch patch = patch(code, List.of(new VariableSpec("atk", "number", "10")));
+
+        ApplyPatchResult result = applyPatchTool.apply(request(patch, true));
+
+        assertThat(result.applied()).isTrue();
+        assertThat(result.snapshotId()).isNotBlank();
+        assertThat(result.applyRecordId()).isNotBlank();
+        assertThat(applyRecords.statusOf(result.applyRecordId())).isEqualTo("APPLIED");
+        assertThat(editorBridge.getDocument()).isEqualTo(code);
+        assertThat(editorBridge.listProjectSymbols())
+                .anyMatch(s -> s.type() == SymbolType.VARIABLE && s.name().equals("atk"));
+        assertThat(snapshots.list(PROJECT_ID)).hasSize(1);
+        assertThat(snapshots.list(PROJECT_ID).get(0).afterCode()).isEqualTo(code);
+    }
+
+    @Test
+    void failed_registration_compensates_document_and_records_failed() {
+        CodePatch patch = patch("local bad-name = 1\n", List.of(new VariableSpec("bad-name", "number", "1")));
+
+        assertThatThrownBy(() -> applyPatchTool.apply(request(patch, true)))
+                .isInstanceOf(EditorBridgeException.class)
+                .hasMessageContaining("INVALID_VARIABLE_NAME");
+
+        assertThat(editorBridge.getDocument()).isEmpty();
+        assertThat(applyRecords.count()).isEqualTo(1);
+        assertThat(applyRecords.latestStatus()).isEqualTo("FAILED");
+        assertThat(snapshots.list(PROJECT_ID)).isEmpty();
+        assertThat(editorBridge.listProjectSymbols())
+                .noneMatch(s -> s.name().equals("bad-name"));
+    }
+
+    private ApplyPatchRequest request(CodePatch patch, boolean confirmed) {
+        return new ApplyPatchRequest("u1", "session-1", "turn-1", patch, confirmed);
+    }
+
+    private CodePatch patch(String newCode, List<VariableSpec> variables) {
+        return new CodePatch("script.lua", new Position(0, 0), new Position(0, 0),
+                "", newCode, variables, List.of());
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
+    }
+
+    private static void waitForPort(int port) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            try (var ignored = new java.net.Socket("127.0.0.1", port)) {
+                return;
+            } catch (IOException ex) {
+                Thread.sleep(100);
+            }
+        }
+        throw new IllegalStateException("editor-host did not start on port " + port);
+    }
+}

@@ -37,6 +37,11 @@ management:
       probes:
         enabled: true
 
+assistant:
+  project-id: ${ASSISTANT_PROJECT_ID:default-project}
+  editor:
+    ws-url: ${EDITOR_WS_URL:ws://127.0.0.1:7070/editor}
+
 logging:
   pattern:
     level: "%5p [traceId=%X{traceId:-}]"
