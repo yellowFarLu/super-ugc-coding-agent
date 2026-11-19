@@ -41,6 +41,11 @@ assistant:
   project-id: ${ASSISTANT_PROJECT_ID:default-project}
   editor:
     ws-url: ${EDITOR_WS_URL:ws://127.0.0.1:7070/editor}
+  knowledge:
+    base-url: ${KNOWLEDGE_BASE_URL:}
+    token: ${KNOWLEDGE_TOKEN:}
+    timeout-seconds: ${KNOWLEDGE_TIMEOUT_SECONDS:5}
+    max-chars: ${KNOWLEDGE_MAX_CHARS:4000}
 
 logging:
   pattern:
