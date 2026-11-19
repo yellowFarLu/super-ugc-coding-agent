@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -21,6 +22,7 @@ public class TemplateRegistry {
 
     private final Map<String, TemplateDefinition> templates;
 
+    @Autowired
     public TemplateRegistry(ObjectMapper objectMapper) {
         this(loadClasspath(objectMapper));
     }
