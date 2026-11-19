@@ -107,3 +107,29 @@
   TCC 扩展属性，导致沙箱内 maven 的 NIO 写 `target/classes` 抛 `AccessDeniedException`
   （`rm`/`chmod` 不触发，但 `mvn resources:resources` 触发）。修复：`xattr -cr target` 清除
   provenance 属性后即可正常构建/测试。仅影响本机构建，不波及仓库代码与生产。
+
+## Task 5: complete (ugc)
+- 产出：`knowledge/governance/` 包——`GovernanceService`（真实 `java.net.http.HttpClient`，
+  无 Mock）、`ConflictItem` / `StaleItem` / `GovernanceItems<T>` DTO；`gateway/GovernanceController`
+  暴露 `GET /admin/knowledge/conflicts` 与 `GET /admin/knowledge/stale`。
+- 冲突：消费 wiki-Agent `GET /api/conflicts?status=DETECTED`（`/api/*` 当前开放不强制 token，
+  仍带 Authorization 兼容后续收口），每条 `ConflictResolutionEntity` 映射为 `ConflictItem` 并附加
+  `recommendedResolution=KEEP_BOTH`（冲突双方整组保留、不自动选边）与 `annotation=CONFLICT`。
+- 过期：消费 wiki-Agent `GET /api/metrics/aggregation?refresh=true`，取 `staleKnowledge[]`
+  （`MetricsAggregationJob.StaleKnowledge`：chunkId/docId/domainTag/subDomainTag/createdBy/
+  createdAt/recentRetrievals/staleScore），在次元助手侧按 `staleScore` **降序**返回。
+- 韧性：与 `RestKnowledgeClient` 同口径——base-url 未配 / 非 2xx / 超时 / 不可达 / 解析失败 →
+  `GovernanceItems.degraded(note)`（空列表 + `degraded=true`），不抛 5xx 阻断 Agent；前端据此
+  区分"真的空"与"取数失败"。
+- 测试：`GovernanceServiceTest` 5/5（真实 HttpServer 对端，非 Mock：KEEP_BOTH+注解映射、
+  staleScore 降序、查询参数透传、非 2xx/不可达/空 baseUrl 降级）；`GovernanceServiceIT` 1/1
+  直连真实 wiki-Agent :18181（断言非降级，wiki-Agent 不可达时跳过不红屏）。
+
+### Rulings（Task 5）
+- **复用 wiki-Agent 既有治理接口，不新建**：冲突来自 `ConflictController`（/api/conflicts），
+  过期来自 `MetricsController` 聚合快照（/api/metrics/aggregation 的 staleKnowledge），次元助手
+  只做只读映射 + 排序 + 降级封装，不在 wiki-Agent 侧新增端点或改库。成本若错：治理口径完全跟随
+  wiki-Agent，无双重事实源。
+- **"空列表"与"取数失败"必须可区分**：`GovernanceItems.degraded` 标志位。wiki-Agent 真实运行时
+  （库空）conflicts=[ ]、staleKnowledge=[ ] 但 degraded=false；不可达时 degraded=true。避免把
+  降级误读为"无治理事项"。
