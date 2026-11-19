@@ -4,6 +4,8 @@ import com.dimension.codeassistant.tool.ToolDefinition;
 import com.dimension.codeassistant.tool.ToolPermission;
 import com.dimension.codeassistant.tool.ToolRegistry;
 import jakarta.annotation.PostConstruct;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,6 +16,10 @@ import org.springframework.stereotype.Component;
  * - 实际调用委托 {@link RestKnowledgeClient}，失败降级为 DEGRADED，不阻断 Agent。
  * <p>
  * 绝不暴露 ingest/delete/冲突裁决等危险操作（仅管理端 REST）。
+ * <p>
+ * Task 3 增强：{@code version} 必填（缺失抛 {@link KnowledgeValidationException}，不降级）；
+ * 在客户端对返回来源做版本过滤 + 精确签名优先重排（wiki-Agent 暂无 api_signature 列，
+ * 以 snippet 大小写不敏感包含 query 作为精确命中判据；version 字符串 "2.0"→2、"1.0"→1）。
  */
 @Component
 public class KnowledgeToolProvider {
@@ -52,6 +58,62 @@ public class KnowledgeToolProvider {
     }
 
     public KnowledgeResult search(KnowledgeQuery query) {
-        return client.search(query);
+        int version = requireVersion(query);
+        KnowledgeResult raw = client.search(query);
+        if (raw.isDegraded()) {
+            return raw;
+        }
+        List<KnowledgeSource> filtered = filterAndRerank(raw.sources(), query.query(), version);
+        if (filtered.isEmpty()) {
+            return new KnowledgeResult(List.of(), raw.context(), raw.conflict(), KnowledgeResult.LOW);
+        }
+        return new KnowledgeResult(filtered, raw.context(), raw.conflict(), raw.confidence());
+    }
+
+    /**
+     * 版本必填：null/空白/无法解析主版本号都抛校验异常（不降级，强制调用方修正入参）。
+     * "2.0"→2、"1.0"→1、"2"→2。
+     */
+    private static int requireVersion(KnowledgeQuery query) {
+        if (query == null || query.version() == null || query.version().isBlank()) {
+            throw new KnowledgeValidationException("knowledge_search requires non-blank version");
+        }
+        String major = query.version().trim();
+        int dot = major.indexOf('.');
+        if (dot >= 0) {
+            major = major.substring(0, dot).trim();
+        }
+        if (major.isEmpty()) {
+            throw new KnowledgeValidationException("knowledge_search version unparseable: " + query.version());
+        }
+        try {
+            return Integer.parseInt(major);
+        } catch (NumberFormatException ex) {
+            throw new KnowledgeValidationException("knowledge_search version unparseable: " + query.version());
+        }
+    }
+
+    /**
+     * 先按版本过滤（只保留 versionNo == 请求主版本），再把 snippet 大小写不敏感包含 query 的
+     * 精确命中来源提到前面（稳定排序，其余保持原序）。
+     */
+    private static List<KnowledgeSource> filterAndRerank(
+            List<KnowledgeSource> sources, String query, int version) {
+        String needle = query == null ? "" : query.toLowerCase();
+        List<KnowledgeSource> matched = new ArrayList<>();
+        List<KnowledgeSource> rest = new ArrayList<>();
+        for (KnowledgeSource s : sources) {
+            if (s.versionNo() != version) {
+                continue;
+            }
+            boolean exact = !needle.isEmpty()
+                    && s.snippet() != null
+                    && s.snippet().toLowerCase().contains(needle);
+            (exact ? matched : rest).add(s);
+        }
+        List<KnowledgeSource> result = new ArrayList<>(matched.size() + rest.size());
+        result.addAll(matched);
+        result.addAll(rest);
+        return result;
     }
 }
