@@ -45,7 +45,7 @@ public class EventRepository {
                 SELECT event_id, trace_id, session_id, turn_id, stage, method,
                        input_digest, output_digest, duration_ms, result, error_code
                 FROM trace_event
-                ORDER BY created_at, event_id
+                ORDER BY seq
                 """, (rs, rowNum) -> map(rs));
     }
 
@@ -55,7 +55,7 @@ public class EventRepository {
                        input_digest, output_digest, duration_ms, result, error_code
                 FROM trace_event
                 WHERE trace_id = ?
-                ORDER BY created_at, event_id
+                ORDER BY seq
                 """, (rs, rowNum) -> map(rs), traceId);
     }
 
