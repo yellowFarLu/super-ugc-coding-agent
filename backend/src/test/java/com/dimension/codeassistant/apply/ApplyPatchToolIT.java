@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import com.dimension.codeassistant.apply.model.ApplyPatchRequest;
@@ -19,14 +21,23 @@ import com.dimension.codeassistant.context.EditorBridgeException;
 import com.dimension.codeassistant.context.model.Position;
 import com.dimension.codeassistant.context.model.SymbolType;
 import com.dimension.codeassistant.context.model.VariableSpec;
+import com.dimension.codeassistant.observability.EventRepository;
+import com.dimension.codeassistant.observability.TraceEvent;
 import com.dimension.codeassistant.snapshot.SnapshotRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * 真实 editor-host + 真实 MySQL 验证写链路：权限门、冲突阻断、写后补偿与 ApplyRecord。
@@ -36,6 +47,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "spring.datasource.username=root",
         "spring.datasource.password="
 })
+@AutoConfigureMockMvc
 class ApplyPatchToolIT {
 
     private static final String PROJECT_ID = "apply-tool-it";
@@ -86,6 +98,15 @@ class ApplyPatchToolIT {
 
     @Autowired
     private EditorBridge editorBridge;
+
+    @Autowired
+    private EventRepository events;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @BeforeEach
     void reset() throws IOException {
@@ -156,6 +177,47 @@ class ApplyPatchToolIT {
         assertThat(snapshots.list(PROJECT_ID)).isEmpty();
         assertThat(editorBridge.listProjectSymbols())
                 .noneMatch(s -> s.name().equals("bad-name"));
+    }
+
+    @Test
+    void successful_apply_emits_adopt_event_under_request_trace() throws Exception {
+        String traceId = "trace-adopt-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(Map.of(
+                "userId", "u1",
+                "sessionId", "session-adopt",
+                "turnId", "turn-adopt",
+                "patch", Map.of(
+                        "targetFile", "script.lua",
+                        "start", Map.of("line", 0, "character", 0),
+                        "end", Map.of("line", 0, "character", 0),
+                        "oldCode", "",
+                        "newCode", "local adoptHp = 1\n",
+                        "declaredVariables", List.of(
+                                Map.of("name", "adoptHp", "type", "number", "initialValue", "1")),
+                        "referencedSymbols", List.of()),
+                "confirmed", true));
+
+        mockMvc.perform(post("/assistant/apply")
+                        .header("X-Trace-Id", traceId)
+                        .header("X-Session-Id", "session-adopt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+
+        List<TraceEvent> recorded = awaitEvents(traceId);
+        assertThat(recorded)
+                .anyMatch(event -> "ADOPT".equals(event.stage()) && "apply_patch".equals(event.method()));
+    }
+
+    private List<TraceEvent> awaitEvents(String traceId) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            List<TraceEvent> recorded = events.findByTraceId(traceId);
+            if (!recorded.isEmpty()) {
+                return recorded;
+            }
+            Thread.sleep(100);
+        }
+        return List.of();
     }
 
     private ApplyPatchRequest request(CodePatch patch, boolean confirmed) {
