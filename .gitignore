@@ -6,3 +6,6 @@ target/
 node_modules/
 dist/
 .env
+.e2e-project/
+test-results/
+playwright-report/

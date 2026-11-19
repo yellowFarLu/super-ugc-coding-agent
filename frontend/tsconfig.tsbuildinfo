@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/features/assistant/diff/diffpreview.tsx","./src/features/assistant/diff/diff.ts","./src/features/assistant/diff/useapplypatch.ts","./src/features/assistant/version/versionlist.tsx","./src/features/assistant/version/userollback.ts"],"version":"5.9.3"}
