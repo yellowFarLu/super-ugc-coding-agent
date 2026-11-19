@@ -3,6 +3,9 @@ package com.dimension.codeassistant.orchestration;
 import java.util.List;
 import java.util.UUID;
 
+import com.dimension.codeassistant.clarify.ClarifyCard;
+import com.dimension.codeassistant.clarify.ClarifyDecision;
+import com.dimension.codeassistant.clarify.ClarifyService;
 import com.dimension.codeassistant.observability.Digests;
 import com.dimension.codeassistant.observability.EventPublisher;
 import com.dimension.codeassistant.observability.TraceContext;
@@ -10,17 +13,19 @@ import com.dimension.codeassistant.observability.TraceEvent;
 import org.springframework.stereotype.Service;
 
 /**
- * 对话主链路：ASK → MODEL_OUTPUT → CODE_BLOCK，每步落真实埋点。
+ * 对话主链路：ASK → CLARIFY（按需中断）→ MODEL_OUTPUT → CODE_BLOCK，每步落真实埋点。
  */
 @Service
 public class AssistantChatService {
 
     private final ModelClient modelClient;
     private final EventPublisher publisher;
+    private final ClarifyService clarifyService;
 
-    public AssistantChatService(ModelClient modelClient, EventPublisher publisher) {
+    public AssistantChatService(ModelClient modelClient, EventPublisher publisher, ClarifyService clarifyService) {
         this.modelClient = modelClient;
         this.publisher = publisher;
+        this.clarifyService = clarifyService;
     }
 
     public ChatResponse handle(ChatRequest request) {
@@ -37,6 +42,22 @@ public class AssistantChatService {
 
         publish(traceId, sessionId, turnId, "ASK", "chat", 0L, "OK", null,
                 Digests.sha256Prefix(request.message()), null);
+
+        ClarifyDecision clarification = clarifyService.detect(sessionId, request.message());
+        if (clarification.needsClarify()) {
+            publish(traceId, sessionId, turnId, "CLARIFY", "chat", 0L, "OK", null,
+                    Digests.sha256Prefix(request.message()), null);
+            return new ChatResponse(
+                    turnId,
+                    String.join("\n", clarification.questions()),
+                    List.of(),
+                    new ClarifyCard(sessionId, turnId, clarification.questions(),
+                            clarification.missingElements(), false));
+        }
+        if (clarification.fallback()) {
+            publish(traceId, sessionId, turnId, "CLARIFY", "chat", 0L, "FALLBACK", null,
+                    Digests.sha256Prefix(request.message()), null);
+        }
 
         long startedAt = System.nanoTime();
         String content;

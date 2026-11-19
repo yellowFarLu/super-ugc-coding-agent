@@ -50,7 +50,7 @@ class ChatEventSequenceTest {
         headers.add("X-Trace-Id", "trace-seq");
         headers.add("X-Session-Id", "session-1");
         HttpEntity<Map<String, String>> request = new HttpEntity<>(
-                Map.of("sessionId", "session-1", "message", "写一段对话"), headers);
+                Map.of("sessionId", "session-1", "message", "请用 2.0 版本在对话界面写一段代码"), headers);
 
         ResponseEntity<Map> response = restTemplate.postForEntity("/api/chat", request, Map.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
