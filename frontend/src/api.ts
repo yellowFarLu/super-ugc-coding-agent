@@ -118,6 +118,16 @@ export type TemplateDefinition = {
   description: string;
   targetFile: string;
   params: TemplateParam[];
+  declaredVariables?: VariableDeclaration[];
+  owner?: string;
+  visibility?: string;
+  version?: number;
+};
+
+export type VariableDeclaration = {
+  nameParam: string;
+  type: string;
+  initialValueParam: string | null;
 };
 
 export type AssembleResult = {
@@ -129,8 +139,8 @@ export type AssembleResult = {
   renderedCode: string;
 };
 
-export async function listTemplates(): Promise<TemplateDefinition[]> {
-  const response = await fetch("/assistant/templates");
+export async function listTemplates(userId: string = currentUser()): Promise<TemplateDefinition[]> {
+  const response = await fetch(`/assistant/templates?userId=${encodeURIComponent(userId)}`);
   if (!response.ok) {
     throw new Error(`加载模板失败: ${response.status}`);
   }
@@ -170,4 +180,323 @@ function sessionId(): string {
   const created = crypto.randomUUID();
   window.localStorage.setItem(key, created);
   return created;
+}
+
+// ---------------------------------------------------------------------------
+// 通用错误与请求助手（新增页面共用）
+// ---------------------------------------------------------------------------
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown>;
+
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const code = String(body.error ?? `HTTP_${response.status}`);
+    const message = String(body.message ?? body.reason ?? code);
+    throw new ApiError(response.status, code, message, body);
+  }
+  return body as T;
+}
+
+export function currentUser(): string {
+  return import.meta.env.VITE_USER_ID ?? "web-user";
+}
+
+// ---------------------------------------------------------------------------
+// 对话与会话
+// ---------------------------------------------------------------------------
+
+export type ClarifyCard = {
+  sessionId: string;
+  turnId: string;
+  questions: string[];
+  missingElements: string[];
+  fallback: boolean;
+};
+
+export type ChatReply = {
+  turnId: string;
+  content: string;
+  codeBlocks: string[];
+  clarify: ClarifyCard | null;
+};
+
+export type ChatSession = {
+  sessionId: string;
+  userId: string;
+  title: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SessionMessage = {
+  messageId: string;
+  sessionId: string;
+  role: string;
+  content: string;
+  createdAt: string;
+};
+
+export function sendChat(sessionIdValue: string, message: string): Promise<ChatReply> {
+  return request<ChatReply>("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: sessionIdValue, message })
+  });
+}
+
+export function listSessions(userId: string = currentUser()): Promise<ChatSession[]> {
+  return request<ChatSession[]>(`/assistant/sessions?userId=${encodeURIComponent(userId)}`);
+}
+
+export function createSession(title = "新会话", userId: string = currentUser()): Promise<ChatSession> {
+  return request<ChatSession>("/assistant/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, title })
+  });
+}
+
+export function renameSession(
+  sessionIdValue: string,
+  title: string,
+  userId: string = currentUser()
+): Promise<ChatSession> {
+  return request<ChatSession>(`/assistant/sessions/${encodeURIComponent(sessionIdValue)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, title })
+  });
+}
+
+export function deleteSession(sessionIdValue: string, userId: string = currentUser()): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(
+    `/assistant/sessions/${encodeURIComponent(sessionIdValue)}?userId=${encodeURIComponent(userId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function forkSession(
+  sessionIdValue: string,
+  inheritContext: boolean,
+  userId: string = currentUser()
+): Promise<ChatSession> {
+  return request<ChatSession>(`/assistant/sessions/${encodeURIComponent(sessionIdValue)}/fork`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, inheritContext })
+  });
+}
+
+export function listMessages(sessionIdValue: string, userId: string = currentUser()): Promise<SessionMessage[]> {
+  return request<SessionMessage[]>(
+    `/assistant/sessions/${encodeURIComponent(sessionIdValue)}/messages?userId=${encodeURIComponent(userId)}`
+  );
+}
+
+export function searchMessages(keyword: string, userId: string = currentUser()): Promise<SessionMessage[]> {
+  return request<SessionMessage[]>(
+    `/assistant/sessions/search?userId=${encodeURIComponent(userId)}&keyword=${encodeURIComponent(keyword)}`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 治理 / 成本 / 回放 / 拦截 / 评测 / 任务 / 记忆
+// ---------------------------------------------------------------------------
+
+export type GovernanceItems<T> = {
+  items: T[];
+  degraded: boolean;
+  note: string | null;
+};
+
+export type ConflictItem = {
+  conflictId: string;
+  knowledgeId?: string;
+  title?: string;
+  recommendedResolution: string;
+  annotation: string;
+  [key: string]: unknown;
+};
+
+export type StaleItem = {
+  knowledgeId: string;
+  title?: string;
+  staleScore: number;
+  [key: string]: unknown;
+};
+
+export function fetchConflicts(): Promise<GovernanceItems<ConflictItem>> {
+  return request<GovernanceItems<ConflictItem>>("/admin/knowledge/conflicts");
+}
+
+export function fetchStale(): Promise<GovernanceItems<StaleItem>> {
+  return request<GovernanceItems<StaleItem>>("/admin/knowledge/stale");
+}
+
+export type CostMetrics = {
+  totalEvents: number;
+  sessions: number;
+  avgStepsPerTask: number;
+  p95DurationMs: number | null;
+  cacheHits: number;
+  cacheMisses: number;
+  cacheHitRate: number;
+  tokenMetrics: string;
+  costMetrics: string;
+};
+
+export function fetchCostMetrics(): Promise<CostMetrics> {
+  return request<CostMetrics>("/admin/cost/metrics");
+}
+
+export type TraceStep = {
+  eventId: string;
+  traceId: string;
+  turnId: string;
+  stage: string;
+  method: string;
+  result: string;
+  errorCode: string | null;
+  durationMs: number;
+};
+
+export type TraceToolCall = {
+  eventId: string;
+  turnId: string;
+  tool: string;
+  result: string;
+  durationMs: number;
+};
+
+export type ExecutionTrace = {
+  sessionId: string;
+  steps: TraceStep[];
+  toolCalls: TraceToolCall[];
+  totalDurationMs: number;
+};
+
+export function fetchTrace(sessionIdValue: string): Promise<ExecutionTrace> {
+  return request<ExecutionTrace>(`/admin/traces/${encodeURIComponent(sessionIdValue)}`);
+}
+
+export type ComplianceIntercept = {
+  id: string;
+  direction: string;
+  action: string;
+  rule: string;
+  digest: string;
+  createdAt: string;
+};
+
+export function fetchIntercepts(direction = ""): Promise<{ items: ComplianceIntercept[]; total: number }> {
+  const query = direction ? `?direction=${encodeURIComponent(direction)}` : "";
+  return request<{ items: ComplianceIntercept[]; total: number }>(`/admin/compliance/intercepts${query}`);
+}
+
+export type EvalMetrics = {
+  faithfulness: number | null;
+  answerRelevancy: number | null;
+  contextPrecision: number | null;
+  contextRecall: number | null;
+  factualCorrectness: number | null;
+  semanticSimilarity: number | null;
+};
+
+export type EvalStatus = {
+  configured: boolean;
+  degraded: boolean;
+  runId: string | null;
+  status: string | null;
+  sampleCount: number | null;
+  metrics: EvalMetrics | null;
+  baseline: Record<string, number>;
+  verdict: "PASS" | "FAIL" | "REPORT_ONLY";
+  breaches: string[];
+  reason: string;
+  caseCount: number;
+  checkedAt: string;
+};
+
+export function fetchEvalStatus(): Promise<EvalStatus> {
+  return request<EvalStatus>("/admin/eval/status");
+}
+
+export type TaskSummary = {
+  taskId: string;
+  steps: number;
+  completedSteps: number;
+  currentState: string;
+  updatedAt: string;
+  progressPercent: number;
+};
+
+export type TaskCheckpoint = {
+  taskId: string;
+  stepIndex: number;
+  state: string;
+  payloadJson: string | null;
+  updatedAt: string;
+};
+
+export function fetchTasks(): Promise<TaskSummary[]> {
+  return request<TaskSummary[]>("/admin/tasks");
+}
+
+export function fetchTaskDetail(taskId: string): Promise<{ taskId: string; steps: TaskCheckpoint[] }> {
+  return request<{ taskId: string; steps: TaskCheckpoint[] }>(`/admin/tasks/${encodeURIComponent(taskId)}`);
+}
+
+export type MemoryPolicyView = {
+  crossSessionEnabled: boolean;
+  crossProjectEnabled: boolean;
+  crossSessionState: string;
+  crossProjectState: string;
+  note: string;
+};
+
+export function fetchMemoryPolicy(): Promise<MemoryPolicyView> {
+  return request<MemoryPolicyView>("/admin/memory/policy");
+}
+
+// ---------------------------------------------------------------------------
+// 个人模板
+// ---------------------------------------------------------------------------
+
+export function createPersonalTemplate(input: {
+  baseTemplateId?: string;
+  name?: string;
+  description?: string;
+  visibility?: string;
+  userId?: string;
+}): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>("/assistant/templates/personal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: input.userId ?? currentUser(), ...input })
+  });
+}
+
+export function updatePersonalTemplate(
+  id: string,
+  input: { name?: string; description?: string; body?: string; visibility?: string; userId?: string }
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(`/assistant/templates/personal/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: input.userId ?? currentUser(), ...input })
+  });
 }
