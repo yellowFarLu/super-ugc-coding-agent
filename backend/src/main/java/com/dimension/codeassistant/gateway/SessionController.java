@@ -73,6 +73,19 @@ public class SessionController {
         return sessionService.search(userId, keyword);
     }
 
+    /**
+     * 读取会话消息，按归属校验；不存在或不属于该用户统一 404。
+     */
+    @GetMapping("/{sessionId}/messages")
+    public ResponseEntity<?> messages(@PathVariable String sessionId, @RequestParam String userId) {
+        try {
+            return ResponseEntity.ok(sessionService.messages(sessionId, userId));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "SESSION_NOT_FOUND", "reason", ex.getMessage()));
+        }
+    }
+
     @PostMapping("/{sessionId}/fork")
     public ResponseEntity<?> fork(@PathVariable String sessionId, @RequestBody ForkSessionRequest request) {
         if (request == null || isBlank(request.userId())) {

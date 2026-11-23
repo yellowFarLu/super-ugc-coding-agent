@@ -80,6 +80,18 @@ public class SessionService {
         return messageRepository.listBySession(sessionId);
     }
 
+    /**
+     * 带归属校验的消息读取：只能读取自己未删除会话的消息。
+     */
+    public List<SessionMessage> messages(String sessionId, String userId) {
+        requireText(userId, "userId");
+        sessionRepository.find(sessionId)
+                .filter(SessionRecord::active)
+                .filter(item -> item.userId().equals(userId))
+                .orElseThrow(() -> new IllegalArgumentException("session not found or not owned: " + sessionId));
+        return messageRepository.listBySession(sessionId);
+    }
+
     private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");

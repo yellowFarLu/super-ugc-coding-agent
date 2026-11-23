@@ -2,6 +2,8 @@ package com.dimension.codeassistant.gateway;
 
 import java.util.Map;
 
+import com.dimension.codeassistant.compliance.InputSafetyGateway;
+import com.dimension.codeassistant.compliance.SafetyDecision;
 import com.dimension.codeassistant.orchestration.AssistantChatService;
 import com.dimension.codeassistant.orchestration.ChatRequest;
 import com.dimension.codeassistant.orchestration.ChatResponse;
@@ -18,14 +20,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class ChatController {
 
     private final AssistantChatService chatService;
+    private final InputSafetyGateway inputSafetyGateway;
 
-    public ChatController(AssistantChatService chatService) {
+    public ChatController(AssistantChatService chatService, InputSafetyGateway inputSafetyGateway) {
         this.chatService = chatService;
+        this.inputSafetyGateway = inputSafetyGateway;
     }
 
     @PostMapping("/api/chat")
-    public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-        return chatService.handle(request);
+    public ResponseEntity<?> chat(@Valid @RequestBody ChatRequest request) {
+        SafetyDecision decision = inputSafetyGateway.checkInput(request.message());
+        if (decision.blocked()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "SAFETY_BLOCKED",
+                    "rules", decision.rules(),
+                    "message", "输入触发安全拦截：" + String.join(",", decision.rules())));
+        }
+        return ResponseEntity.ok(chatService.handle(new ChatRequest(request.sessionId(), decision.text())));
     }
 
     @ExceptionHandler(ModelUnavailableException.class)

@@ -10,6 +10,7 @@ import com.dimension.codeassistant.observability.Digests;
 import com.dimension.codeassistant.observability.EventPublisher;
 import com.dimension.codeassistant.observability.TraceContext;
 import com.dimension.codeassistant.observability.TraceEvent;
+import com.dimension.codeassistant.session.SessionService;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,11 +22,14 @@ public class AssistantChatService {
     private final ModelClient modelClient;
     private final EventPublisher publisher;
     private final ClarifyService clarifyService;
+    private final SessionService sessionService;
 
-    public AssistantChatService(ModelClient modelClient, EventPublisher publisher, ClarifyService clarifyService) {
+    public AssistantChatService(ModelClient modelClient, EventPublisher publisher, ClarifyService clarifyService,
+                                SessionService sessionService) {
         this.modelClient = modelClient;
         this.publisher = publisher;
         this.clarifyService = clarifyService;
+        this.sessionService = sessionService;
     }
 
     public ChatResponse handle(ChatRequest request) {
@@ -39,6 +43,7 @@ public class AssistantChatService {
         }
         String sessionId = request.sessionId();
         String turnId = newId();
+        sessionService.appendMessage(sessionId, "USER", request.message());
 
         publish(traceId, sessionId, turnId, "ASK", "chat", 0L, "OK", null,
                 Digests.sha256Prefix(request.message()), null);
@@ -47,9 +52,11 @@ public class AssistantChatService {
         if (clarification.needsClarify()) {
             publish(traceId, sessionId, turnId, "CLARIFY", "chat", 0L, "OK", null,
                     Digests.sha256Prefix(request.message()), null);
+            String clarifyContent = String.join("\n", clarification.questions());
+            sessionService.appendMessage(sessionId, "ASSISTANT", clarifyContent);
             return new ChatResponse(
                     turnId,
-                    String.join("\n", clarification.questions()),
+                    clarifyContent,
                     List.of(),
                     new ClarifyCard(sessionId, turnId, clarification.questions(),
                             clarification.missingElements(), false));
@@ -76,6 +83,7 @@ public class AssistantChatService {
             publish(traceId, sessionId, turnId, "CODE_BLOCK", "chat", 0L, "OK", null, null,
                     Digests.sha256Prefix(block));
         }
+        sessionService.appendMessage(sessionId, "ASSISTANT", content);
         return new ChatResponse(turnId, content, codeBlocks);
     }
 
