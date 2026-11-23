@@ -66,6 +66,17 @@ public class CheckpointStore {
                 """, (rs, rowNum) -> map(rs), taskId);
     }
 
+    /**
+     * 管理端任务总览：全部检查点按任务与步骤排序，供上层聚合任务进度。
+     */
+    public List<TaskCheckpoint> listAll() {
+        return jdbcTemplate.query("""
+                SELECT task_id, step_index, state, payload_json, updated_at
+                FROM task_checkpoint
+                ORDER BY task_id, step_index
+                """, (rs, rowNum) -> map(rs));
+    }
+
     public void deleteAll() {
         jdbcTemplate.update("DELETE FROM task_checkpoint");
     }

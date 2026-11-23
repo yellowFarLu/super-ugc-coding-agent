@@ -37,6 +37,49 @@ public class ComplianceInterceptRepository {
                 rs.getTimestamp("created_at").toInstant()), direction);
     }
 
+    /**
+     * 管理端查询：direction 为空时返回全部方向，默认按时间倒序。
+     */
+    public List<ComplianceIntercept> list(String direction, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 500));
+        if (direction == null || direction.isBlank()) {
+            return jdbcTemplate.query("""
+                    SELECT id, direction, action, rule, digest, created_at
+                    FROM compliance_intercept
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """, (rs, rowNum) -> map(rs), safeLimit);
+        }
+        return jdbcTemplate.query("""
+                SELECT id, direction, action, rule, digest, created_at
+                FROM compliance_intercept WHERE direction = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """, (rs, rowNum) -> map(rs), direction.toUpperCase(), safeLimit);
+    }
+
+    public long count(String direction) {
+        Long value;
+        if (direction == null || direction.isBlank()) {
+            value = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM compliance_intercept", Long.class);
+        } else {
+            value = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM compliance_intercept WHERE direction = ?", Long.class,
+                    direction.toUpperCase());
+        }
+        return value == null ? 0L : value;
+    }
+
+    private ComplianceIntercept map(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new ComplianceIntercept(
+                rs.getString("id"),
+                rs.getString("direction"),
+                rs.getString("action"),
+                rs.getString("rule"),
+                rs.getString("digest"),
+                rs.getTimestamp("created_at").toInstant());
+    }
+
     public void deleteAll() {
         jdbcTemplate.update("DELETE FROM compliance_intercept");
     }

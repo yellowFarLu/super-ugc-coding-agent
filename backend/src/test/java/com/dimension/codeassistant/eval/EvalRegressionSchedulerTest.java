@@ -75,8 +75,9 @@ class EvalRegressionSchedulerTest {
     }
 
     private EvalRegressionScheduler scheduler(Map<String, Double> baseline) {
-        return new EvalRegressionScheduler(new EvalGate(baseline), OM,
-                "http://127.0.0.1:" + port, "", 5);
+        return new EvalRegressionScheduler(
+                new EvalGate(baseline),
+                new RagasRunClient(OM, "http://127.0.0.1:" + port, "", 5));
     }
 
     private String runDetail(double faithfulness, int sampleCount, boolean withMetrics) {
