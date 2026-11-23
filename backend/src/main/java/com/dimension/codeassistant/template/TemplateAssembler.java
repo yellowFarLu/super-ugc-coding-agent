@@ -17,15 +17,19 @@ public class TemplateAssembler {
     private final TemplateRegistry registry;
     private final ApplyPatchTool applyPatchTool;
     private final EditorBridge editorBridge;
+    private final PersonalTemplateService personalTemplateService;
 
-    public TemplateAssembler(TemplateRegistry registry, ApplyPatchTool applyPatchTool, EditorBridge editorBridge) {
+    public TemplateAssembler(TemplateRegistry registry, ApplyPatchTool applyPatchTool, EditorBridge editorBridge,
+                             PersonalTemplateService personalTemplateService) {
         this.registry = registry;
         this.applyPatchTool = applyPatchTool;
         this.editorBridge = editorBridge;
+        this.personalTemplateService = personalTemplateService;
     }
 
     public AssembleResult assemble(AssembleRequest request) {
         TemplateDefinition definition = registry.find(request.templateId())
+                .or(() -> personalTemplateService.resolveForAssembly(request.templateId(), request.userId()))
                 .orElseThrow(() -> new IllegalArgumentException("unknown template: " + request.templateId()));
         TemplateValidation validation = definition.validate(request.params());
         if (!validation.valid()) {
