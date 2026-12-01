@@ -48,6 +48,24 @@ class ClarifyServiceIT {
     }
 
     @Test
+    void merges_pending_requirement_with_clarification_answer() {
+        String session = "s-merge-" + System.nanoTime();
+        String original = "2.0 修改血量";
+
+        ClarifyDecision first = clarifyService.detect(session, original);
+        assertThat(first.needsClarify()).isTrue();
+        assertThat(first.missingElements()).containsExactly("target");
+
+        ClarifyDecision completed = clarifyService.detect(session, "修改 角色");
+
+        assertThat(completed.needsClarify()).isFalse();
+        assertThat(completed.fallback()).isFalse();
+        assertThat(completed.resolvedMessage()).contains(original).contains("修改 角色");
+        assertThat(clarifyService.detect(session, "2.0 修改 角色").resolvedMessage())
+                .isEqualTo("2.0 修改 角色");
+    }
+
+    @Test
     void complete_request_resets_attempt_counter() {
         clarifyService.detect("s2", "帮我在背包界面加一个字段");
         assertThat(repository.current("s2")).isEqualTo(1);

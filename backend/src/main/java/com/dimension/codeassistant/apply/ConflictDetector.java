@@ -30,7 +30,9 @@ public class ConflictDetector {
             conflicts.add(new Conflict(ConflictType.ILLEGAL_POSITION, "start position is after end position"));
         }
         String selected = context.selection().text();
-        if (selected != null && !selected.isEmpty() && patch.oldCode() != null
+        // 只有「替换选中内容」才需要比对选区是否漂移；oldCode 为空的纯插入与选区无关。
+        if (selected != null && !selected.isEmpty()
+                && patch.oldCode() != null && !patch.oldCode().isEmpty()
                 && !selected.equals(patch.oldCode())) {
             conflicts.add(new Conflict(ConflictType.SCOPE_VIOLATION,
                     "selection drifted: patch oldCode no longer matches current selection"));

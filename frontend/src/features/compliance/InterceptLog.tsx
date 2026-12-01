@@ -1,6 +1,25 @@
 import { useEffect, useState } from "react";
 import { fetchIntercepts, type ComplianceIntercept } from "../../api";
 
+const DIRECTION_LABELS: Record<string, string> = { INPUT: "输入", OUTPUT: "输出" };
+const ACTION_LABELS: Record<string, string> = { BLOCK: "拦截", REDACT: "脱敏" };
+const RULE_LABELS: Record<string, string> = {
+  PROMPT_INJECTION: "提示词注入",
+  SYSTEM_PROMPT_LEAK: "系统提示词泄露",
+  PII: "个人信息",
+  PHONE: "手机号",
+  EMAIL: "邮箱",
+  ID_CARD: "身份证号"
+};
+
+function localized(labels: Record<string, string>, value: string): string {
+  return labels[value] ?? value;
+}
+
+function localizedRules(value: string): string {
+  return value.split(",").map((rule) => localized(RULE_LABELS, rule)).join("、");
+}
+
 export function InterceptLog() {
   const [direction, setDirection] = useState("");
   const [items, setItems] = useState<ComplianceIntercept[]>([]);
@@ -60,26 +79,30 @@ export function InterceptLog() {
       <table data-testid="intercept-table" className="data-table">
         <thead>
           <tr>
+            <th>会话 ID</th>
+            <th>用户</th>
             <th>方向</th>
             <th>动作</th>
             <th>规则</th>
-            <th>摘要</th>
+            <th>拦截内容</th>
             <th>时间</th>
           </tr>
         </thead>
         <tbody>
           {items.map((item) => (
             <tr key={item.id}>
-              <td>{item.direction}</td>
-              <td>{item.action}</td>
-              <td>{item.rule}</td>
-              <td className="mono">{item.digest.slice(0, 12)}…</td>
+              <td className="mono intercept-session">{item.sessionId ?? "-"}</td>
+              <td>{item.userId ?? "-"}</td>
+              <td>{localized(DIRECTION_LABELS, item.direction)}</td>
+              <td>{localized(ACTION_LABELS, item.action)}</td>
+              <td>{localizedRules(item.rule)}</td>
+              <td className="intercept-content">{item.content ?? "-"}</td>
               <td>{new Date(item.createdAt).toLocaleString()}</td>
             </tr>
           ))}
           {!loading && items.length === 0 && (
             <tr>
-              <td colSpan={5} className="muted">
+              <td colSpan={7} className="muted">
                 暂无拦截记录
               </td>
             </tr>

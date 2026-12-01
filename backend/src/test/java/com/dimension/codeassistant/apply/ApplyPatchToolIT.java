@@ -209,6 +209,34 @@ class ApplyPatchToolIT {
                 .anyMatch(event -> "ADOPT".equals(event.stage()) && "apply_patch".equals(event.method()));
     }
 
+    @Test
+    void insert_at_midfile_position_lands_between_lines() throws IOException {
+        Files.writeString(PROJECT_DIR.resolve("script.lua"), "line0\nline1\nline2\n", StandardCharsets.UTF_8);
+
+        CodePatch patch = patchAt("script.lua", new Position(1, 0), new Position(1, 0), "", "INSERTED\n");
+
+        ApplyPatchResult result = applyPatchTool.apply(request(patch, true));
+
+        assertThat(result.applied()).isTrue();
+        assertThat(editorBridge.getDocument()).isEqualTo("line0\nINSERTED\nline1\nline2\n");
+    }
+
+    @Test
+    void replace_range_replaces_exactly_selected_range() throws IOException {
+        Files.writeString(PROJECT_DIR.resolve("script.lua"), "aaa\nbbb\nccc\n", StandardCharsets.UTF_8);
+
+        CodePatch patch = patchAt("script.lua", new Position(1, 0), new Position(1, 3), "bbb", "XXX");
+
+        ApplyPatchResult result = applyPatchTool.apply(request(patch, true));
+
+        assertThat(result.applied()).isTrue();
+        assertThat(editorBridge.getDocument()).isEqualTo("aaa\nXXX\nccc\n");
+    }
+
+    private CodePatch patchAt(String file, Position start, Position end, String oldCode, String newCode) {
+        return new CodePatch(file, start, end, oldCode, newCode, List.of(), List.of());
+    }
+
     private List<TraceEvent> awaitEvents(String traceId) throws InterruptedException {
         for (int i = 0; i < 50; i++) {
             List<TraceEvent> recorded = events.findByTraceId(traceId);

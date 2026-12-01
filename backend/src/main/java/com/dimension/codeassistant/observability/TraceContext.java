@@ -23,14 +23,16 @@ public final class TraceContext {
         return MDC.get(SESSION_ID);
     }
 
-    static void bind(String traceId, String sessionId) {
+    /** 供异步线程（如 SSE 流）复用请求级 trace 上下文。 */
+    public static void bind(String traceId, String sessionId) {
         MDC.put(TRACE_ID, traceId);
         if (sessionId != null && !sessionId.isBlank()) {
             MDC.put(SESSION_ID, sessionId);
         }
     }
 
-    static void clear() {
+    /** 异步线程结束前清理，避免线程池复用串上下文。 */
+    public static void clear() {
         MDC.remove(TRACE_ID);
         MDC.remove(SESSION_ID);
     }

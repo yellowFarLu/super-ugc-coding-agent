@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: code-assistant
+  servlet:
+    multipart:
+      max-file-size: 60MB
+      max-request-size: 60MB
   datasource:
     url: ${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/ugc_assistant?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8}
     username: ${MYSQL_USER:root}
@@ -41,11 +45,24 @@ assistant:
   project-id: ${ASSISTANT_PROJECT_ID:default-project}
   editor:
     ws-url: ${EDITOR_WS_URL:ws://127.0.0.1:7070/editor}
+    project-dir: ${EDITOR_PROJECT_DIR:/tmp/ugc-live-project}
   knowledge:
     base-url: ${KNOWLEDGE_BASE_URL:}
     token: ${KNOWLEDGE_TOKEN:}
     timeout-seconds: ${KNOWLEDGE_TIMEOUT_SECONDS:5}
     max-chars: ${KNOWLEDGE_MAX_CHARS:4000}
+  memory:
+    milvus:
+      host: ${MILVUS_HOST:127.0.0.1}
+      port: ${MILVUS_PORT:19530}
+      collection: ${MILVUS_COLLECTION:assistant_historical_event}
+      dim: ${MILVUS_DIM:1024}
+    embedding:
+      enabled: ${EMBEDDING_ENABLED:true}
+      model: ${EMBEDDING_MODEL:text-embedding-v3}
+      base-url: ${EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+      api-key: ${EMBEDDING_API_KEY:${DASHSCOPE_API_KEY:}}
+      timeout-seconds: ${EMBEDDING_TIMEOUT_SECONDS:15}
 
 logging:
   pattern:

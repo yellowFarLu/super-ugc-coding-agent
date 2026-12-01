@@ -75,6 +75,19 @@ export async function listSnapshots(projectId: string): Promise<Snapshot[]> {
   return (await response.json()) as Snapshot[];
 }
 
+export async function commitCurrentCode(): Promise<Snapshot> {
+  const response = await fetch("/assistant/commit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ projectId: projectId(), sessionId: sessionId() })
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body.reason ?? body.error ?? `提交代码失败: ${response.status}`);
+  }
+  return body as Snapshot;
+}
+
 export async function snapshotDiff(from: string, to: string): Promise<string> {
   const response = await fetch(
     `/assistant/snapshots/diff?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
@@ -149,14 +162,15 @@ export async function listTemplates(userId: string = currentUser()): Promise<Tem
 
 export async function assembleTemplate(
   templateId: string,
-  params: Record<string, string>
+  params: Record<string, string>,
+  sessionIdOverride?: string
 ): Promise<AssembleResult> {
   const response = await fetch("/assistant/templates/assemble", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       userId: "web-user",
-      sessionId: sessionId(),
+      sessionId: sessionIdOverride ?? sessionId(),
       turnId: crypto.randomUUID(),
       templateId,
       params,
@@ -231,6 +245,7 @@ export type ChatReply = {
   content: string;
   codeBlocks: string[];
   clarify: ClarifyCard | null;
+  enrichedRequirement: string | null;
 };
 
 export type ChatSession = {
@@ -247,15 +262,460 @@ export type SessionMessage = {
   sessionId: string;
   role: string;
   content: string;
+  /** 用户消息携带的图片（data: URL），历史回放时渲染在气泡里 */
+  image?: string | null;
   createdAt: string;
 };
 
-export function sendChat(sessionIdValue: string, message: string): Promise<ChatReply> {
+export function sendChat(sessionIdValue: string, message: string, scope?: string, image?: string): Promise<ChatReply> {
   return request<ChatReply>("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId: sessionIdValue, message })
+    body: JSON.stringify({ sessionId: sessionIdValue, message, scope: scope ?? null, image: image ?? null })
   });
+}
+
+// ---------------------------------------------------------------------------
+// SSE 流式基础设施：用 fetch + ReadableStream 手工解析，便于携带请求体与中止请求
+// ---------------------------------------------------------------------------
+
+type SseEventHandler = (eventName: string, data: unknown) => void;
+
+async function parseSseStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: SseEventHandler,
+  signal: AbortSignal
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let eventName = "message";
+  let dataLines: string[] = [];
+
+  const flush = () => {
+    if (dataLines.length === 0) {
+      eventName = "message";
+      return;
+    }
+    const raw = dataLines.join("\n");
+    dataLines = [];
+    let data: unknown = raw;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      /* 非 JSON 事件原样下发 */
+    }
+    onEvent(eventName, data);
+    eventName = "message";
+  };
+
+  const processLine = (line: string) => {
+    if (line === "") {
+      flush();
+      return;
+    }
+    if (line.startsWith(":")) {
+      return; // 心跳注释
+    }
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+      return;
+    }
+    if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).replace(/^ /, ""));
+    }
+  };
+
+  for (;;) {
+    if (signal.aborted) {
+      await reader.cancel().catch(() => undefined);
+      return;
+    }
+    const { done, value } = await reader.read();
+    if (done) {
+      buffer += decoder.decode();
+      for (const line of buffer.split("\n")) {
+        processLine(line.replace(/\r$/, ""));
+      }
+      flush();
+      return;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    let index: number;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).replace(/\r$/, "");
+      buffer = buffer.slice(index + 1);
+      processLine(line);
+    }
+  }
+}
+
+/** POST 一个 SSE 端点，返回 AbortController 供调用方中止（切换会话 / 新建会话时使用）。 */
+function streamPost(url: string, payload: unknown, onEvent: SseEventHandler): AbortController {
+  const controller = new AbortController();
+  void (async () => {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      if (!response.ok || !response.body) {
+        const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+        onEvent("error", {
+          code: String(body.error ?? `HTTP_${response.status}`),
+          message: String(body.message ?? body.reason ?? `请求失败（HTTP ${response.status}）`)
+        });
+        return;
+      }
+      await parseSseStream(response.body, onEvent, controller.signal);
+      if (!controller.signal.aborted) {
+        onEvent("close", null); // 流结束但没收到 done/error 时由上层判定为异常
+      }
+    } catch (ex) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      onEvent("error", {
+        code: "NETWORK_ERROR",
+        message: ex instanceof Error ? ex.message : "网络异常"
+      });
+    }
+  })();
+  return controller;
+}
+
+export type KnowledgeSearchEvent = {
+  status: "searching" | "completed" | "degraded";
+  count?: number;
+  message?: string;
+};
+
+export type ChatStreamHandlers = {
+  onDelta?: (text: string) => void;
+  onKnowledge?: (event: KnowledgeSearchEvent) => void;
+  onClarify?: (card: ClarifyCard) => void;
+  onDone?: (reply: ChatReply) => void;
+  onError?: (error: ApiError) => void;
+};
+
+/** 流式对话：POST /api/chat/stream，事件 meta / delta / clarify / done / error。 */
+export function sendChatStream(
+  sessionIdValue: string,
+  message: string,
+  scope: string | undefined,
+  image: string | undefined,
+  handlers: ChatStreamHandlers
+): AbortController {
+  let settled = false;
+  return streamPost(
+    "/api/chat/stream",
+    { sessionId: sessionIdValue, message, scope: scope ?? null, image: image ?? null },
+    (name, data) => {
+      if (name === "knowledge") {
+        handlers.onKnowledge?.(data as KnowledgeSearchEvent);
+      } else if (name === "delta") {
+        const text = (data as { text?: string } | null)?.text;
+        if (typeof text === "string") {
+          handlers.onDelta?.(text);
+        }
+      } else if (name === "clarify") {
+        handlers.onClarify?.(data as ClarifyCard);
+      } else if (name === "done") {
+        settled = true;
+        handlers.onDone?.(data as ChatReply);
+      } else if (name === "error") {
+        settled = true;
+        const error = data as { code?: string; message?: string };
+        handlers.onError?.(
+          new ApiError(0, error.code ?? "STREAM_ERROR", error.message ?? "模型调用失败", error)
+        );
+      } else if (name === "close" && !settled) {
+        handlers.onError?.(new ApiError(0, "STREAM_INCOMPLETE", "连接提前结束，请重试"));
+      }
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 编辑器选区动作：分析 / 优化 / 纠错（作用于当前选区，无选区则全文）
+// ---------------------------------------------------------------------------
+
+export type EditorActionResult = { content: string };
+
+function editorAction(path: string, sessionIdValue: string, scope?: string): Promise<EditorActionResult> {
+  return request<EditorActionResult>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: sessionIdValue, scope: scope ?? null })
+  });
+}
+
+export function editorAnalyze(sessionIdValue: string, scope?: string): Promise<EditorActionResult> {
+  return editorAction("/api/editor/analyze", sessionIdValue, scope);
+}
+
+export function editorOptimize(sessionIdValue: string, scope?: string): Promise<EditorActionResult> {
+  return editorAction("/api/editor/optimize", sessionIdValue, scope);
+}
+
+export function editorCorrect(sessionIdValue: string, scope?: string): Promise<EditorActionResult> {
+  return editorAction("/api/editor/correct", sessionIdValue, scope);
+}
+
+export type EditorStreamHandlers = {
+  onDelta?: (text: string) => void;
+  onDone?: (content: string) => void;
+  onError?: (error: ApiError) => void;
+};
+
+/** 编辑器动作流式版本：POST /api/editor/{mode}/stream，事件 meta / delta / done / error。 */
+function editorActionStream(
+  mode: "analyze" | "optimize" | "correct",
+  sessionIdValue: string,
+  scope: string | undefined,
+  handlers: EditorStreamHandlers
+): AbortController {
+  let settled = false;
+  return streamPost(
+    `/api/editor/${mode}/stream`,
+    { sessionId: sessionIdValue, scope: scope ?? null },
+    (name, data) => {
+      if (name === "delta") {
+        const text = (data as { text?: string } | null)?.text;
+        if (typeof text === "string") {
+          handlers.onDelta?.(text);
+        }
+      } else if (name === "done") {
+        settled = true;
+        const content = (data as { content?: string } | null)?.content;
+        handlers.onDone?.(typeof content === "string" ? content : "");
+      } else if (name === "error") {
+        settled = true;
+        const error = data as { code?: string; message?: string };
+        handlers.onError?.(
+          new ApiError(0, error.code ?? "STREAM_ERROR", error.message ?? "模型调用失败", error)
+        );
+      } else if (name === "close" && !settled) {
+        handlers.onError?.(new ApiError(0, "STREAM_INCOMPLETE", "连接提前结束，请重试"));
+      }
+    }
+  );
+}
+
+export function editorAnalyzeStream(
+  sessionIdValue: string,
+  scope: string | undefined,
+  handlers: EditorStreamHandlers
+): AbortController {
+  return editorActionStream("analyze", sessionIdValue, scope, handlers);
+}
+
+export function editorOptimizeStream(
+  sessionIdValue: string,
+  scope: string | undefined,
+  handlers: EditorStreamHandlers
+): AbortController {
+  return editorActionStream("optimize", sessionIdValue, scope, handlers);
+}
+
+export function editorCorrectStream(
+  sessionIdValue: string,
+  scope: string | undefined,
+  handlers: EditorStreamHandlers
+): AbortController {
+  return editorActionStream("correct", sessionIdValue, scope, handlers);
+}
+
+export type LuaRunError = { kind: string; message: string; line: number | null };
+
+export type LuaRunResult = {
+  /** 实际执行代码的运行器：lua / js（unknown 表示读取编辑器失败、未进入运行器） */
+  language: string;
+  ok: boolean;
+  stdout: string;
+  error: LuaRunError | null;
+  durationMs: number;
+  timedOut: boolean;
+  stubbedSymbols: string[];
+  /** PSD 代码在浏览器本地 ac 渲染器中执行时如实标注，普通脚本保持缺省。 */
+  runtime?: "browser-ac";
+};
+
+/** 真实脚本运行时执行（Lua / JS 自动判定）：不传 code 时执行编辑器当前全文。 */
+export function runLua(
+  sessionIdValue: string,
+  code?: string,
+  scope?: string,
+  timeoutMs?: number
+): Promise<LuaRunResult> {
+  return request<LuaRunResult>("/api/editor/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sessionId: sessionIdValue,
+      code: code ?? null,
+      scope: scope ?? null,
+      timeoutMs: timeoutMs ?? null
+    })
+  });
+}
+
+export type EditorInsertResult = {
+  inserted: boolean;
+  /** 是否整段替换了上次运行的失败代码（而非在光标处追加） */
+  replaced: boolean;
+  line: number | null;
+  character: number | null;
+  error: string | null;
+};
+
+/** 把聊天回复中的代码写入编辑器：上次运行失败且文档未改动时替换那段代码，否则插入光标处。 */
+export function insertEditorCode(code: string, replaceFailedRun = true): Promise<EditorInsertResult> {
+  return request<EditorInsertResult>("/api/editor/insert", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, replaceFailedRun })
+  });
+}
+
+export async function getEditorScope(): Promise<string> {
+  const data = await request<{ scope: string }>("/api/editor/scope", { method: "GET" });
+  return data.scope ?? "";
+}
+
+export async function setEditorScope(scope: string): Promise<void> {
+  await request("/api/editor/scope", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope })
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 聊天侧模板意图建议
+// ---------------------------------------------------------------------------
+
+export type TemplateSuggestion = {
+  id: string;
+  name: string;
+  description: string;
+  targetFile: string;
+  params: TemplateParam[];
+  declaredVariables?: VariableDeclaration[];
+};
+
+export function suggestTemplate(message: string): Promise<TemplateSuggestion[]> {
+  return request<TemplateSuggestion[]>(
+    `/api/chat/template-suggest?message=${encodeURIComponent(message)}`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PSD 转 UI：上传 .psd → 解析图层分类
+// ---------------------------------------------------------------------------
+
+export type PsdLayer = {
+  index: number;
+  name: string;
+  classification: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  decodedBytes: number;
+  decoded: boolean;
+  kind: "GROUP" | "TEXT" | "SMART_OBJECT" | "SHAPE" | "ADJUSTMENT" | "PIXEL";
+  parentIndex: number | null;
+  depth: number;
+  visible: boolean;
+  opacity: number;
+  blendMode: string;
+  clipping: boolean;
+  hasMask: boolean;
+  additionalKeys: string[];
+  text: string | null;
+  fontNames: string[];
+  fontSize: number | null;
+  transform: number[];
+  parseWarnings: string[];
+};
+
+export type PsdPreview = {
+  index: number;
+  url: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bytes: number;
+};
+
+export type PsdParseResult = {
+  documentId: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  layers: PsdLayer[];
+  previews: PsdPreview[];
+  degraded: boolean;
+  degradedReason: string | null;
+  parallelism: number;
+  elapsedMs: number;
+};
+
+export async function parsePsd(file: File, sessionIdValue: string): Promise<PsdParseResult> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("sessionId", sessionIdValue);
+  const result = await request<PsdParseResult>("/api/psd/parse", { method: "POST", body: form });
+  if (!Array.isArray(result.layers) || !Array.isArray(result.previews)) {
+    throw new Error("PSD 解析响应不完整，请重建并重启后端");
+  }
+  return result;
+}
+
+export type PsdSlice = {
+  index: number;
+  name: string;
+  classification: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  path: string;
+  bytes: number;
+};
+
+export type PsdGenerateResult = {
+  width: number;
+  height: number;
+  layerCount: number;
+  degraded: boolean;
+  degradedReason: string | null;
+  slices: PsdSlice[];
+  generatedCode: string;
+  inserted: boolean;
+  insertError: string | null;
+  insertLine: number;
+  insertCharacter: number;
+  registered: boolean;
+  registrationError: string | null;
+  uiName: string;
+};
+
+export function generatePsdUi(
+  file: File,
+  indices: number[],
+  assetDirectory: string,
+  typeOverrides: Record<number, string>,
+  sessionIdValue: string
+): Promise<PsdGenerateResult> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("sessionId", sessionIdValue);
+  form.append("indices", indices.join(","));
+  form.append("assetDirectory", assetDirectory);
+  form.append("typeOverrides", JSON.stringify(typeOverrides));
+  return request<PsdGenerateResult>("/api/psd/generate-ui", { method: "POST", body: form });
 }
 
 export function listSessions(userId: string = currentUser()): Promise<ChatSession[]> {
@@ -314,7 +774,7 @@ export function searchMessages(keyword: string, userId: string = currentUser()):
 }
 
 // ---------------------------------------------------------------------------
-// 治理 / 成本 / 回放 / 拦截 / 评测 / 任务 / 记忆
+// 治理 / 成本 / 回放 / 拦截 / 任务 / 记忆
 // ---------------------------------------------------------------------------
 
 export type GovernanceItems<T> = {
@@ -395,9 +855,12 @@ export function fetchTrace(sessionIdValue: string): Promise<ExecutionTrace> {
 
 export type ComplianceIntercept = {
   id: string;
+  sessionId: string | null;
+  userId: string | null;
   direction: string;
   action: string;
   rule: string;
+  content: string | null;
   digest: string;
   createdAt: string;
 };
@@ -405,34 +868,6 @@ export type ComplianceIntercept = {
 export function fetchIntercepts(direction = ""): Promise<{ items: ComplianceIntercept[]; total: number }> {
   const query = direction ? `?direction=${encodeURIComponent(direction)}` : "";
   return request<{ items: ComplianceIntercept[]; total: number }>(`/admin/compliance/intercepts${query}`);
-}
-
-export type EvalMetrics = {
-  faithfulness: number | null;
-  answerRelevancy: number | null;
-  contextPrecision: number | null;
-  contextRecall: number | null;
-  factualCorrectness: number | null;
-  semanticSimilarity: number | null;
-};
-
-export type EvalStatus = {
-  configured: boolean;
-  degraded: boolean;
-  runId: string | null;
-  status: string | null;
-  sampleCount: number | null;
-  metrics: EvalMetrics | null;
-  baseline: Record<string, number>;
-  verdict: "PASS" | "FAIL" | "REPORT_ONLY";
-  breaches: string[];
-  reason: string;
-  caseCount: number;
-  checkedAt: string;
-};
-
-export function fetchEvalStatus(): Promise<EvalStatus> {
-  return request<EvalStatus>("/admin/eval/status");
 }
 
 export type TaskSummary = {
@@ -470,6 +905,78 @@ export type MemoryPolicyView = {
 
 export function fetchMemoryPolicy(): Promise<MemoryPolicyView> {
   return request<MemoryPolicyView>("/admin/memory/policy");
+}
+
+export type MemoryCategory = "PROFILE" | "PREFERENCE" | "CONVENTION" | "DECISION" | "FACT";
+export type MemorySource = "AUTO" | "MANUAL";
+
+export type MemorySettingsView = {
+  autoEnabled: boolean;
+};
+
+export type UserMemoryView = {
+  memoryId: string;
+  userId: string;
+  category: MemoryCategory;
+  name: string;
+  content: string;
+  source: MemorySource;
+  sourceSessionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function fetchMemorySettings(): Promise<MemorySettingsView> {
+  return request<MemorySettingsView>(`/api/memory/settings?userId=${encodeURIComponent(currentUser())}`);
+}
+
+export function updateMemorySettings(autoEnabled: boolean): Promise<MemorySettingsView> {
+  return request<MemorySettingsView>("/api/memory/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: currentUser(), autoEnabled })
+  });
+}
+
+export function listUserMemories(filters: { category?: MemoryCategory | ""; keyword?: string } = {}): Promise<UserMemoryView[]> {
+  const params = new URLSearchParams({ userId: currentUser() });
+  if (filters.category) {
+    params.set("category", filters.category);
+  }
+  if (filters.keyword?.trim()) {
+    params.set("keyword", filters.keyword.trim());
+  }
+  return request<UserMemoryView[]>(`/api/memory/items?${params.toString()}`);
+}
+
+export function createUserMemory(input: {
+  category: MemoryCategory;
+  name: string;
+  content: string;
+}): Promise<UserMemoryView> {
+  return request<UserMemoryView>("/api/memory/items", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: currentUser(), ...input })
+  });
+}
+
+export function updateUserMemory(
+  memoryId: string,
+  input: { category: MemoryCategory; name: string; content: string }
+): Promise<UserMemoryView> {
+  return request<UserMemoryView>(`/api/memory/items/${encodeURIComponent(memoryId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: currentUser(), ...input })
+  });
+}
+
+export function deleteUserMemory(memoryId: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(
+    `/api/memory/items/${encodeURIComponent(memoryId)}?userId=${encodeURIComponent(currentUser())}`,
+    { method: "DELETE" }
+  );
 }
 
 // ---------------------------------------------------------------------------

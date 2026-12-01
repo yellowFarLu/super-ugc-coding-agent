@@ -7,7 +7,8 @@ public record ClarifyDecision(
         boolean fallback,
         List<String> questions,
         List<String> missingElements,
-        int attempt) {
+        int attempt,
+        String resolvedMessage) {
 
     public ClarifyDecision {
         questions = List.copyOf(questions == null ? List.of() : questions);

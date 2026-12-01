@@ -1,4 +1,24 @@
 import { test, expect } from "@playwright/test";
+import { REAL_PSD } from "./fixtures";
+
+test("PSD 转 UI 会话可回放解析与生成轨迹", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("agent-new-chat").click();
+  await expect(page.getByTestId("agent-notice")).toContainText("已新建会话");
+  const sessionId = await page.getByTestId("agent-session-id").innerText();
+
+  await page.locator('input[type="file"][accept=".psd"]').setInputFiles(REAL_PSD);
+  await expect(page.getByTestId("psd-result")).toBeVisible();
+  await page.getByTestId("psd-generate-ui").click();
+  await expect(page.getByTestId("psd-generate-result")).toBeVisible();
+
+  await page.getByTestId("tab-replay").click();
+  await expect(page.getByTestId("trace-session-input")).toHaveValue(sessionId);
+  await page.getByTestId("trace-query").click();
+  await expect(page.getByTestId("trace-steps")).toBeVisible();
+  await expect(page.getByTestId("trace-steps")).toContainText("PSD 解析");
+  await expect(page.getByTestId("trace-steps")).toContainText("PSD 生成 UI");
+});
 
 test("按 sessionId 回放执行路径", async ({ page }) => {
   const created = await page.request.post("/assistant/sessions", {
@@ -15,8 +35,8 @@ test("按 sessionId 回放执行路径", async ({ page }) => {
   await page.getByTestId("trace-query").click();
 
   await expect(page.getByTestId("trace-steps")).toBeVisible();
-  await expect(page.getByTestId("trace-steps")).toContainText("ASK");
-  await expect(page.getByTestId("trace-steps")).toContainText("CLARIFY");
+  await expect(page.getByTestId("trace-steps")).toContainText("提问");
+  await expect(page.getByTestId("trace-steps")).toContainText("需求澄清");
   await expect(page.getByTestId("trace-tool-calls")).toContainText("没有工具调用");
 });
 

@@ -1,5 +1,6 @@
 package com.dimension.codeassistant.observability;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -26,12 +27,14 @@ public class EventRepository {
         int rows = jdbcTemplate.update("""
                         INSERT IGNORE INTO trace_event
                             (event_id, trace_id, session_id, turn_id, stage, method,
-                             input_digest, output_digest, duration_ms, result, error_code)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             input_digest, output_digest, duration_ms, result, error_code,
+                             input_tokens, output_tokens, total_tokens, estimated_cost_yuan)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 event.eventId(), event.traceId(), event.sessionId(), event.turnId(),
                 event.stage(), event.method(), event.inputDigest(), event.outputDigest(),
-                event.durationMs(), event.result(), event.errorCode());
+                event.durationMs(), event.result(), event.errorCode(), event.inputTokens(),
+                event.outputTokens(), event.totalTokens(), event.estimatedCostYuan());
         return rows == 1;
     }
 
@@ -43,7 +46,8 @@ public class EventRepository {
     public List<TraceEvent> findAll() {
         return jdbcTemplate.query("""
                 SELECT event_id, trace_id, session_id, turn_id, stage, method,
-                       input_digest, output_digest, duration_ms, result, error_code
+                       input_digest, output_digest, duration_ms, result, error_code,
+                       input_tokens, output_tokens, total_tokens, estimated_cost_yuan
                 FROM trace_event
                 ORDER BY seq
                 """, (rs, rowNum) -> map(rs));
@@ -52,7 +56,8 @@ public class EventRepository {
     public List<TraceEvent> findByTraceId(String traceId) {
         return jdbcTemplate.query("""
                 SELECT event_id, trace_id, session_id, turn_id, stage, method,
-                       input_digest, output_digest, duration_ms, result, error_code
+                       input_digest, output_digest, duration_ms, result, error_code,
+                       input_tokens, output_tokens, total_tokens, estimated_cost_yuan
                 FROM trace_event
                 WHERE trace_id = ?
                 ORDER BY seq
@@ -62,7 +67,8 @@ public class EventRepository {
     public List<TraceEvent> findBySessionId(String sessionId) {
         return jdbcTemplate.query("""
                 SELECT event_id, trace_id, session_id, turn_id, stage, method,
-                       input_digest, output_digest, duration_ms, result, error_code
+                       input_digest, output_digest, duration_ms, result, error_code,
+                       input_tokens, output_tokens, total_tokens, estimated_cost_yuan
                 FROM trace_event
                 WHERE session_id = ?
                 ORDER BY seq
@@ -85,6 +91,10 @@ public class EventRepository {
                 rs.getString("output_digest"),
                 rs.getLong("duration_ms"),
                 rs.getString("result"),
-                rs.getString("error_code"));
+                rs.getString("error_code"),
+                rs.getObject("input_tokens", Long.class),
+                rs.getObject("output_tokens", Long.class),
+                rs.getObject("total_tokens", Long.class),
+                rs.getObject("estimated_cost_yuan", BigDecimal.class));
     }
 }

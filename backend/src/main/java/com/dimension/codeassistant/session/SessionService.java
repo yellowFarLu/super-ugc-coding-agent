@@ -64,16 +64,25 @@ public class SessionService {
         SessionRecord forked = create(userId, source.title() + " 副本");
         if (inheritContext) {
             for (SessionMessage message : messageRepository.recent(source.sessionId(), FORK_CONTEXT_WINDOW)) {
-                messageRepository.append(newId(), forked.sessionId(), message.role(), message.content());
+                messageRepository.append(newId(), forked.sessionId(), message.role(), message.content(), message.image());
             }
         }
         return forked;
     }
 
     public void appendMessage(String sessionId, String role, String content) {
+        appendMessage(sessionId, role, content, null);
+    }
+
+    /** 用户消息可携带一张图片（data: URL），历史回放时在气泡中还原。 */
+    public void appendMessage(String sessionId, String role, String content, String image) {
         requireText(sessionId, "sessionId");
         requireText(role, "role");
-        messageRepository.append(newId(), sessionId, role, content == null ? "" : content);
+        messageRepository.append(newId(), sessionId, role, content == null ? "" : content, image);
+    }
+
+    public String userId(String sessionId) {
+        return sessionRepository.find(sessionId).map(SessionRecord::userId).orElse(null);
     }
 
     public List<SessionMessage> messages(String sessionId) {

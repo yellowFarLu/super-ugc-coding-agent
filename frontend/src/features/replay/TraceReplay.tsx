@@ -1,8 +1,26 @@
 import { useState } from "react";
 import { ApiError, fetchTrace, type ExecutionTrace } from "../../api";
 
+const STAGE_LABELS: Record<string, string> = {
+  ASK: "提问",
+  CLARIFY: "需求澄清",
+  REQUIREMENT_ENRICHED: "需求丰富",
+  SCOPE_GUARD: "范围校验",
+  KNOWLEDGE_SEARCH: "知识检索",
+  MODEL_OUTPUT: "模型输出",
+  CODE_BLOCK: "代码块解析",
+  TOOL_CALL: "工具调用",
+  ADOPT: "代码采纳",
+  PSD_PARSE: "PSD 解析",
+  PSD_GENERATE_UI: "PSD 生成 UI"
+};
+
+function stageLabel(stage: string): string {
+  return STAGE_LABELS[stage] ?? stage;
+}
+
 export function TraceReplay() {
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionId] = useState(() => window.localStorage.getItem("chat.currentSession") ?? "");
   const [trace, setTrace] = useState<ExecutionTrace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,7 +92,7 @@ export function TraceReplay() {
               {trace.steps.map((step, index) => (
                 <tr key={step.eventId}>
                   <td>{index + 1}</td>
-                  <td>{step.stage}</td>
+                  <td title={step.stage}>{stageLabel(step.stage)}</td>
                   <td>{step.method}</td>
                   <td>{step.result}</td>
                   <td>{step.errorCode ?? "-"}</td>

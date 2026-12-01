@@ -15,17 +15,18 @@ public class ComplianceInterceptRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public void save(String direction, SafetyDecision decision, String rule) {
+    public void save(String direction, SafetyDecision decision, String rule,
+                     String sessionId, String userId, String content) {
         jdbcTemplate.update("""
-                INSERT INTO compliance_intercept (id, direction, action, rule, digest)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO compliance_intercept (id, direction, action, rule, digest, session_id, user_id, content)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID().toString().replace("-", ""), direction,
-                decision.action().name(), rule, decision.digest());
+                decision.action().name(), rule, decision.digest(), sessionId, userId, content);
     }
 
     public List<ComplianceIntercept> listByDirection(String direction) {
         return jdbcTemplate.query("""
-                SELECT id, direction, action, rule, digest, created_at
+                SELECT id, direction, action, rule, digest, session_id, user_id, content, created_at
                 FROM compliance_intercept WHERE direction = ?
                 ORDER BY created_at DESC
                 """, (rs, rowNum) -> new ComplianceIntercept(
@@ -34,6 +35,9 @@ public class ComplianceInterceptRepository {
                 rs.getString("action"),
                 rs.getString("rule"),
                 rs.getString("digest"),
+                rs.getString("session_id"),
+                rs.getString("user_id"),
+                rs.getString("content"),
                 rs.getTimestamp("created_at").toInstant()), direction);
     }
 
@@ -44,14 +48,14 @@ public class ComplianceInterceptRepository {
         int safeLimit = Math.max(1, Math.min(limit, 500));
         if (direction == null || direction.isBlank()) {
             return jdbcTemplate.query("""
-                    SELECT id, direction, action, rule, digest, created_at
+                    SELECT id, direction, action, rule, digest, session_id, user_id, content, created_at
                     FROM compliance_intercept
                     ORDER BY created_at DESC
                     LIMIT ?
                     """, (rs, rowNum) -> map(rs), safeLimit);
         }
         return jdbcTemplate.query("""
-                SELECT id, direction, action, rule, digest, created_at
+                SELECT id, direction, action, rule, digest, session_id, user_id, content, created_at
                 FROM compliance_intercept WHERE direction = ?
                 ORDER BY created_at DESC
                 LIMIT ?
@@ -77,6 +81,9 @@ public class ComplianceInterceptRepository {
                 rs.getString("action"),
                 rs.getString("rule"),
                 rs.getString("digest"),
+                rs.getString("session_id"),
+                rs.getString("user_id"),
+                rs.getString("content"),
                 rs.getTimestamp("created_at").toInstant());
     }
 

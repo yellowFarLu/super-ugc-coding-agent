@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端成本指标：平均步骤、P95 时延、缓存命中率；token/成本无样本时返回 missing。
+ * 管理端成本指标：平均步骤、P95 时延、缓存命中率、真实 Token 与配置单价估算成本。
  */
 @RestController
 @RequestMapping("/admin/cost")

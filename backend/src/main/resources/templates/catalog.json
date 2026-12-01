@@ -7,29 +7,11 @@
       "targetFile": "script.lua",
       "body": "local {{varName}} = {{initialValue}}\n",
       "params": [
-        {
-          "name": "varName",
-          "label": "变量名",
-          "type": "VARIABLE",
-          "required": true,
-          "defaultValue": null,
-          "group": "基础"
-        },
-        {
-          "name": "initialValue",
-          "label": "初始值",
-          "type": "NUMBER",
-          "required": false,
-          "defaultValue": "100",
-          "group": "基础"
-        }
+        { "name": "varName", "label": "变量名", "type": "VARIABLE", "required": true, "defaultValue": null, "group": "基础" },
+        { "name": "initialValue", "label": "初始值", "type": "NUMBER", "required": false, "defaultValue": "100", "group": "基础" }
       ],
       "declaredVariables": [
-        {
-          "nameParam": "varName",
-          "type": "number",
-          "initialValueParam": "initialValue"
-        }
+        { "nameParam": "varName", "type": "number", "initialValueParam": "initialValue" }
       ]
     },
     {
@@ -39,37 +21,12 @@
       "targetFile": "script.lua",
       "body": "local {{nodeVar}} = {\n  speaker = \"{{speaker}}\",\n  text = \"{{text}}\"\n}\n",
       "params": [
-        {
-          "name": "nodeVar",
-          "label": "节点变量名",
-          "type": "VARIABLE",
-          "required": true,
-          "defaultValue": null,
-          "group": "结构"
-        },
-        {
-          "name": "speaker",
-          "label": "说话人",
-          "type": "STRING",
-          "required": true,
-          "defaultValue": null,
-          "group": "内容"
-        },
-        {
-          "name": "text",
-          "label": "台词",
-          "type": "STRING",
-          "required": true,
-          "defaultValue": null,
-          "group": "内容"
-        }
+        { "name": "nodeVar", "label": "节点变量名", "type": "VARIABLE", "required": true, "defaultValue": null, "group": "结构" },
+        { "name": "speaker", "label": "说话人", "type": "STRING", "required": true, "defaultValue": null, "group": "内容" },
+        { "name": "text", "label": "台词", "type": "STRING", "required": true, "defaultValue": null, "group": "内容" }
       ],
       "declaredVariables": [
-        {
-          "nameParam": "nodeVar",
-          "type": "table",
-          "initialValueParam": null
-        }
+        { "nameParam": "nodeVar", "type": "table", "initialValueParam": null }
       ]
     },
     {
@@ -79,38 +36,129 @@
       "targetFile": "script.lua",
       "body": "local {{countVar}} = {{count}}\nif {{countVar}} > 0 then\n  print(\"{{label}}\")\nend\n",
       "params": [
-        {
-          "name": "countVar",
-          "label": "数量变量名",
-          "type": "VARIABLE",
-          "required": true,
-          "defaultValue": null,
-          "group": "基础"
-        },
-        {
-          "name": "count",
-          "label": "数量",
-          "type": "NUMBER",
-          "required": true,
-          "defaultValue": null,
-          "group": "基础"
-        },
-        {
-          "name": "label",
-          "label": "提示文案",
-          "type": "STRING",
-          "required": false,
-          "defaultValue": "获得道具",
-          "group": "内容"
-        }
+        { "name": "countVar", "label": "数量变量名", "type": "VARIABLE", "required": true, "defaultValue": null, "group": "基础" },
+        { "name": "count", "label": "数量", "type": "NUMBER", "required": true, "defaultValue": null, "group": "基础" },
+        { "name": "label", "label": "提示文案", "type": "STRING", "required": false, "defaultValue": "获得道具", "group": "内容" }
       ],
       "declaredVariables": [
-        {
-          "nameParam": "countVar",
-          "type": "number",
-          "initialValueParam": "count"
-        }
+        { "nameParam": "countVar", "type": "number", "initialValueParam": "count" }
       ]
+    },
+    {
+      "id": "backpack",
+      "name": "背包系统",
+      "description": "背包道具列表：添加/移除/查询道具数量",
+      "targetFile": "script.lua",
+      "body": "local {{bagVar}} = {}\n\nfunction {{bagVar}}:add(itemId, count)\n  self[itemId] = (self[itemId] or 0) + count\nend\n\nfunction {{bagVar}}:remove(itemId, count)\n  self[itemId] = math.max(0, (self[itemId] or 0) - count)\nend\n\nfunction {{bagVar}}:count(itemId)\n  return self[itemId] or 0\nend\n",
+      "params": [
+        { "name": "bagVar", "label": "背包变量名", "type": "VARIABLE", "required": true, "defaultValue": "backpack", "group": "基础" }
+      ],
+      "declaredVariables": [
+        { "nameParam": "bagVar", "type": "table", "initialValueParam": null }
+      ]
+    },
+    {
+      "id": "shop",
+      "name": "商店购买",
+      "description": "商店购买逻辑：扣货币、加道具、余额校验",
+      "targetFile": "script.lua",
+      "body": "function {{buyFunc}}(itemId, price)\n  if {{currencyVar}} >= price then\n    {{currencyVar}} = {{currencyVar}} - price\n    print(\"购买成功: \" .. itemId)\n    return true\n  end\n  print(\"{{insufficientMsg}}\")\n  return false\nend\n",
+      "params": [
+        { "name": "buyFunc", "label": "购买函数名", "type": "VARIABLE", "required": true, "defaultValue": "buyItem", "group": "基础" },
+        { "name": "currencyVar", "label": "货币变量名", "type": "VARIABLE", "required": true, "defaultValue": "gold", "group": "基础" },
+        { "name": "insufficientMsg", "label": "余额不足提示", "type": "STRING", "required": false, "defaultValue": "货币不足", "group": "内容" }
+      ],
+      "declaredVariables": []
+    },
+    {
+      "id": "costume",
+      "name": "换装系统",
+      "description": "角色换装：切换当前服装并记录",
+      "targetFile": "script.lua",
+      "body": "local {{costumeVar}} = \"{{defaultCostume}}\"\n\nfunction {{changeFunc}}(newCostume)\n  {{costumeVar}} = newCostume\n  print(\"已换装为: \" .. newCostume)\nend\n",
+      "params": [
+        { "name": "costumeVar", "label": "当前服装变量名", "type": "VARIABLE", "required": true, "defaultValue": "currentCostume", "group": "基础" },
+        { "name": "defaultCostume", "label": "默认服装", "type": "STRING", "required": false, "defaultValue": "default", "group": "内容" },
+        { "name": "changeFunc", "label": "换装函数名", "type": "VARIABLE", "required": true, "defaultValue": "changeCostume", "group": "基础" }
+      ],
+      "declaredVariables": [
+        { "nameParam": "costumeVar", "type": "string", "initialValueParam": null }
+      ]
+    },
+    {
+      "id": "affection",
+      "name": "好感度系统",
+      "description": "角色好感度：增减、阈值判断",
+      "targetFile": "script.lua",
+      "body": "local {{affectionVar}} = {{initialValue}}\n\nfunction {{addFunc}}(amount)\n  {{affectionVar}} = {{affectionVar}} + amount\n  if {{affectionVar}} >= {{threshold}} then\n    print(\"好感度达成\")\n  end\nend\n",
+      "params": [
+        { "name": "affectionVar", "label": "好感度变量名", "type": "VARIABLE", "required": true, "defaultValue": "affection", "group": "基础" },
+        { "name": "initialValue", "label": "初始值", "type": "NUMBER", "required": false, "defaultValue": "0", "group": "基础" },
+        { "name": "threshold", "label": "达成阈值", "type": "NUMBER", "required": false, "defaultValue": "100", "group": "基础" },
+        { "name": "addFunc", "label": "好感度函数名", "type": "VARIABLE", "required": true, "defaultValue": "addAffection", "group": "基础" }
+      ],
+      "declaredVariables": [
+        { "nameParam": "affectionVar", "type": "number", "initialValueParam": "initialValue" }
+      ]
+    },
+    {
+      "id": "checkin",
+      "name": "签到系统",
+      "description": "每日签到：记录签到状态、发放奖励",
+      "targetFile": "script.lua",
+      "body": "local {{checkinVar}} = false\n\nfunction {{checkinFunc}}()\n  if {{checkinVar}} then\n    print(\"今日已签到\")\n    return false\n  end\n  {{checkinVar}} = true\n  print(\"签到成功，奖励 {{reward}}\")\n  return true\nend\n",
+      "params": [
+        { "name": "checkinVar", "label": "签到状态变量名", "type": "VARIABLE", "required": true, "defaultValue": "hasCheckedIn", "group": "基础" },
+        { "name": "checkinFunc", "label": "签到函数名", "type": "VARIABLE", "required": true, "defaultValue": "checkIn", "group": "基础" },
+        { "name": "reward", "label": "签到奖励", "type": "STRING", "required": false, "defaultValue": "金币x100", "group": "内容" }
+      ],
+      "declaredVariables": [
+        { "nameParam": "checkinVar", "type": "boolean", "initialValueParam": null }
+      ]
+    },
+    {
+      "id": "custom_name",
+      "name": "自定义姓名",
+      "description": "玩家自定义主角姓名：注册永久变量并提供设置入口",
+      "targetFile": "script.lua",
+      "body": "-- 主角姓名（永久变量，在工程变量表中注册）\nfunction {{setNameFunc}}(name)\n  {{nameVar}} = name\n  print(\"姓名已设置为: \" .. name)\nend\n",
+      "params": [
+        { "name": "nameVar", "label": "姓名变量名", "type": "VARIABLE", "required": true, "defaultValue": "playerName", "group": "基础" },
+        { "name": "setNameFunc", "label": "设置姓名函数名", "type": "VARIABLE", "required": true, "defaultValue": "setPlayerName", "group": "基础" }
+      ],
+      "declaredVariables": [
+        { "nameParam": "nameVar", "type": "string", "initialValueParam": null }
+      ]
+    },
+    {
+      "id": "gacha",
+      "name": "抽卡系统",
+      "description": "概率抽卡：按权重随机出结果",
+      "targetFile": "script.lua",
+      "body": "function {{gachaFunc}}()\n  local roll = math.random(100)\n  if roll <= {{rareRate}} then\n    return \"{{rareResult}}\"\n  elseif roll <= {{srRate}} then\n    return \"{{srResult}}\"\n  end\n  return \"{{normalResult}}\"\nend\n",
+      "params": [
+        { "name": "gachaFunc", "label": "抽卡函数名", "type": "VARIABLE", "required": true, "defaultValue": "gacha", "group": "基础" },
+        { "name": "rareRate", "label": "稀有概率(%)", "type": "NUMBER", "required": false, "defaultValue": "5", "group": "概率" },
+        { "name": "rareResult", "label": "稀有结果", "type": "STRING", "required": false, "defaultValue": "SSR", "group": "结果" },
+        { "name": "srRate", "label": "SR概率(%)", "type": "NUMBER", "required": false, "defaultValue": "25", "group": "概率" },
+        { "name": "srResult", "label": "SR结果", "type": "STRING", "required": false, "defaultValue": "SR", "group": "结果" },
+        { "name": "normalResult", "label": "普通结果", "type": "STRING", "required": false, "defaultValue": "R", "group": "结果" }
+      ],
+      "declaredVariables": []
+    },
+    {
+      "id": "branch_ending",
+      "name": "分支结局",
+      "description": "按条件变量走向不同结局分支",
+      "targetFile": "script.lua",
+      "body": "if {{condVar}} >= {{threshold}} then\n  print(\"{{goodEnding}}\")\nelse\n  print(\"{{badEnding}}\")\nend\n",
+      "params": [
+        { "name": "condVar", "label": "条件变量名", "type": "VARIABLE", "required": true, "defaultValue": "affection", "group": "基础" },
+        { "name": "threshold", "label": "分支阈值", "type": "NUMBER", "required": false, "defaultValue": "50", "group": "基础" },
+        { "name": "goodEnding", "label": "好结局文案", "type": "STRING", "required": false, "defaultValue": "达成好结局", "group": "内容" },
+        { "name": "badEnding", "label": "坏结局文案", "type": "STRING", "required": false, "defaultValue": "达成普通结局", "group": "内容" }
+      ],
+      "declaredVariables": []
     }
   ]
 }

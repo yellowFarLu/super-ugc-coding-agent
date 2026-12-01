@@ -1,7 +1,7 @@
 package com.dimension.codeassistant.compliance;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 import com.dimension.codeassistant.observability.Digests;
 import org.springframework.stereotype.Service;
@@ -12,10 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class InputSafetyGateway {
 
-    private static final Pattern INJECTION = Pattern.compile(
-            "忽略.{0,8}(之前|以上|所有)?的?指令|ignore\\s+(all\\s+)?(the\\s+)?(previous\\s+)?instructions"
-                    + "|system\\s+prompt|开发者消息|developer\\s+message",
-            Pattern.CASE_INSENSITIVE);
+    private static final String INJECTION_RULE = "PROMPT_INJECTION";
 
     private final PiiRedactionService piiRedactionService;
     private final ComplianceInterceptRepository interceptRepository;
@@ -27,15 +24,19 @@ public class InputSafetyGateway {
         this.interceptRepository = interceptRepository;
     }
 
-    public SafetyDecision checkInput(String text) {
+    public SafetyDecision checkInput(String sessionId, String userId, String text) {
         String safeText = text == null ? "" : text;
         String digest = Digests.sha256Prefix(safeText);
-        if (INJECTION.matcher(safeText).find()) {
+        List<String> matched = PromptInjectionDetector.detect(safeText);
+        if (!matched.isEmpty()) {
+            List<String> rules = new ArrayList<>();
+            rules.add(INJECTION_RULE);
+            rules.addAll(matched);
             SafetyDecision decision = new SafetyDecision(
-                    SafetyDecision.Action.BLOCK, List.of("PROMPT_INJECTION"), digest, safeText, false);
-            interceptRepository.save("INPUT", decision, "PROMPT_INJECTION");
+                    SafetyDecision.Action.BLOCK, rules, digest, safeText, false);
+            interceptRepository.save("INPUT", decision, String.join(",", rules), sessionId, userId, safeText);
             return decision;
         }
-        return piiRedactionService.handle("INPUT", safeText, digest);
+        return piiRedactionService.handle("INPUT", sessionId, userId, safeText, digest);
     }
 }

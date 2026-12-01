@@ -1,0 +1,214 @@
+{
+  "variables": [
+    {
+      "name": "asd",
+      "type": "number",
+      "initialValue": "100"
+    }
+  ],
+  "functions": [],
+  "assets": [
+    {
+      "name": "背景",
+      "path": "assets/live_ui_1795613146560/slice_0_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/live_ui_1795613146560/slice_1_1.png"
+    },
+    {
+      "name": "背景",
+      "path": "assets/live_ui_1795613430229/slice_0_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/live_ui_1795613430229/slice_1_1.png"
+    },
+    {
+      "name": "背景",
+      "path": "assets/1_1795613525669/slice_0_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795613525669/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795613525669/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795613525669/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795613525669/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795613525669/slice_6_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795650942083/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795650942083/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795650942083/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795650942083/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795650942083/slice_6_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795749362666/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795749362666/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795749362666/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795749362666/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795749362666/slice_6_layer.png"
+    },
+    {
+      "name": "背景",
+      "path": "assets/1_1795749899165/slice_0_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795749899165/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795749899165/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795749899165/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795749899165/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795749899165/slice_6_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795845804461/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795845804461/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795845804461/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795845804461/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795845804461/slice_6_layer.png"
+    },
+    {
+      "name": "图层 1",
+      "path": "assets/1_1795998607967/slice_1_1.png"
+    },
+    {
+      "name": "开始游戏",
+      "path": "assets/1_1795998607967/slice_2_layer.png"
+    },
+    {
+      "name": "读取游戏",
+      "path": "assets/1_1795998607967/slice_3_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795998607967/slice_5_layer.png"
+    },
+    {
+      "name": "退出游戏",
+      "path": "assets/1_1795998607967/slice_6_layer.png"
+    }
+  ],
+  "ui": [
+    {
+      "name": "live_ui_1795613146560",
+      "resId": "live_ui_1795613146560",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/live_ui_1795613146560"
+    },
+    {
+      "name": "live_ui_1795613430229",
+      "resId": "live_ui_1795613430229",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/live_ui_1795613430229"
+    },
+    {
+      "name": "1_1795613525669",
+      "resId": "1_1795613525669",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795613525669"
+    },
+    {
+      "name": "1_1795650942083",
+      "resId": "1_1795650942083",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795650942083"
+    },
+    {
+      "name": "1_1795749362666",
+      "resId": "1_1795749362666",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795749362666"
+    },
+    {
+      "name": "1_1795749899165",
+      "resId": "1_1795749899165",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795749899165"
+    },
+    {
+      "name": "1_1795845804461",
+      "resId": "1_1795845804461",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795845804461"
+    },
+    {
+      "name": "1_1795998607967",
+      "resId": "1_1795998607967",
+      "width": 1890,
+      "height": 1417,
+      "assetDirectory": "assets/1_1795998607967"
+    }
+  ]
+}

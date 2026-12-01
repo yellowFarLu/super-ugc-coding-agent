@@ -17,16 +17,16 @@ public class MessageRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public void append(String messageId, String sessionId, String role, String content) {
+    public void append(String messageId, String sessionId, String role, String content, String image) {
         jdbcTemplate.update("""
-                INSERT INTO session_message (message_id, session_id, role, content)
-                VALUES (?, ?, ?, ?)
-                """, messageId, sessionId, role, content);
+                INSERT INTO session_message (message_id, session_id, role, content, image_data)
+                VALUES (?, ?, ?, ?, ?)
+                """, messageId, sessionId, role, content, image);
     }
 
     public List<SessionMessage> listBySession(String sessionId) {
         return jdbcTemplate.query("""
-                SELECT message_id, session_id, role, content, created_at
+                SELECT message_id, session_id, role, content, image_data, created_at
                 FROM session_message WHERE session_id = ?
                 ORDER BY created_at, message_id
                 """, (rs, rowNum) -> map(rs), sessionId);
@@ -37,7 +37,7 @@ public class MessageRepository {
      */
     public List<SessionMessage> recent(String sessionId, int limit) {
         List<SessionMessage> reversed = jdbcTemplate.query("""
-                SELECT message_id, session_id, role, content, created_at
+                SELECT message_id, session_id, role, content, image_data, created_at
                 FROM session_message WHERE session_id = ?
                 ORDER BY created_at DESC, message_id DESC
                 LIMIT ?
@@ -51,7 +51,7 @@ public class MessageRepository {
      */
     public List<SessionMessage> search(String userId, String keyword) {
         return jdbcTemplate.query("""
-                SELECT m.message_id, m.session_id, m.role, m.content, m.created_at
+                SELECT m.message_id, m.session_id, m.role, m.content, m.image_data, m.created_at
                 FROM session_message m
                 JOIN chat_session s ON s.session_id = m.session_id
                 WHERE s.user_id = ? AND s.status = 'ACTIVE' AND m.content LIKE ?
@@ -69,6 +69,7 @@ public class MessageRepository {
                 rs.getString("session_id"),
                 rs.getString("role"),
                 rs.getString("content"),
+                rs.getString("image_data"),
                 rs.getTimestamp("created_at").toInstant());
     }
 }

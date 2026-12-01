@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.EDITOR_PORT || 7070);
@@ -29,7 +29,22 @@ function readProject() {
 }
 
 function writeProject(project) {
-  writeFileSync(projectPath, JSON.stringify(project, null, 2), "utf8");
+  const temporaryPath = `${projectPath}.tmp`;
+  writeFileSync(temporaryPath, JSON.stringify(project, null, 2), "utf8");
+  renameSync(temporaryPath, projectPath);
+}
+
+function isRealProjectPng(path) {
+  if (!path.toLowerCase().endsWith(".png")) {
+    return false;
+  }
+  const absolutePath = resolve(PROJECT_DIR, path);
+  if (!existsSync(absolutePath) || !statSync(absolutePath).isFile()) {
+    return false;
+  }
+  const relativePath = relative(realpathSync(PROJECT_DIR), realpathSync(absolutePath));
+  return relativePath !== "" && relativePath !== ".." && !relativePath.startsWith(`..${sep}`) &&
+    !isAbsolute(relativePath);
 }
 
 function readCode() {
@@ -79,12 +94,26 @@ const state = {
     start: { line: 0, character: 0 },
     end: { line: 0, character: 0 },
     text: ""
-  }
+  },
+  scope: ""
 };
 
 const handlers = {
   getDocument() {
     return { file: CODE_FILE, content: readCode() };
+  },
+  setDocument(payload) {
+    if (typeof payload.content !== "string") {
+      throw new Error("INVALID_CONTENT");
+    }
+    writeCode(payload.content);
+    // 文档整体替换后旧选区已失效，清空以免后续动作分析到过期片段
+    state.selection = {
+      start: { line: 0, character: 0 },
+      end: { line: 0, character: 0 },
+      text: ""
+    };
+    return { applied: true, bytes: Buffer.byteLength(payload.content, "utf8") };
   },
   getCursorContext() {
     return { file: CODE_FILE, position: state.cursor };
@@ -106,6 +135,13 @@ const handlers = {
       text: code.slice(startOffset, endOffset)
     };
     return state.selection;
+  },
+  getScope() {
+    return { scope: state.scope };
+  },
+  setScope(payload) {
+    state.scope = typeof payload.scope === "string" ? payload.scope : "";
+    return { scope: state.scope };
   },
   listProjectSymbols() {
     const project = readProject();
@@ -149,6 +185,52 @@ const handlers = {
       type: payload.type || "any",
       initialValue: payload.initialValue ?? null
     });
+    writeProject(project);
+    return { registered: true };
+  },
+  registerPsdUi(payload) {
+    if (typeof payload.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(payload.name)) {
+      throw new Error("INVALID_UI_NAME");
+    }
+    if (!Number.isSafeInteger(payload.width) || payload.width <= 0 ||
+        !Number.isSafeInteger(payload.height) || payload.height <= 0) {
+      throw new Error("INVALID_UI_SIZE");
+    }
+    if (typeof payload.assetDirectory !== "string") {
+      throw new Error("INVALID_UI_DIRECTORY");
+    }
+    const directorySegments = payload.assetDirectory.split("/");
+    if (directorySegments[0] !== "assets" ||
+        directorySegments.some((segment) => !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(segment))) {
+      throw new Error("INVALID_UI_DIRECTORY");
+    }
+    if (!Array.isArray(payload.assets) || payload.assets.some((asset) =>
+      !asset || typeof asset !== "object" || Array.isArray(asset) ||
+      typeof asset.name !== "string" || !asset.name.trim() || typeof asset.path !== "string" ||
+      !asset.path.startsWith(`${payload.assetDirectory}/`) || asset.path.includes("\\") ||
+      asset.path.split("/").some((segment) => !segment || segment === "." || segment === ".."))) {
+      throw new Error("INVALID_UI_ASSET");
+    }
+    if (payload.assets.some((asset) => !isRealProjectPng(asset.path))) {
+      throw new Error("INVALID_UI_ASSET");
+    }
+    const assets = payload.assets;
+    const project = readProject();
+    project.ui ||= [];
+    project.assets ||= [];
+    if (project.ui.some((item) => item.name === payload.name)) {
+      throw new Error("DUPLICATE_UI");
+    }
+    project.ui.push({
+      name: payload.name,
+      resId: payload.name,
+      width: payload.width,
+      height: payload.height,
+      assetDirectory: payload.assetDirectory
+    });
+    for (const asset of assets) {
+      project.assets.push({ name: asset.name, path: asset.path });
+    }
     writeProject(project);
     return { registered: true };
   },

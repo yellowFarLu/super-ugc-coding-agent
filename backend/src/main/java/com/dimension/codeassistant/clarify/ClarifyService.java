@@ -27,17 +27,23 @@ public class ClarifyService {
     }
 
     public ClarifyDecision detect(String sessionId, String message) {
-        List<String> missing = missingElements(message);
+        String pending = repository.pendingMessage(sessionId);
+        String resolvedMessage = pending == null || pending.isBlank()
+                ? message
+                : pending + "\n补充说明：" + message;
+        List<String> missing = missingElements(resolvedMessage);
         if (missing.isEmpty()) {
             repository.reset(sessionId);
-            return new ClarifyDecision(false, false, List.of(), List.of(), 0);
+            return new ClarifyDecision(false, false, List.of(), List.of(), 0, resolvedMessage);
         }
         int attempts = repository.current(sessionId);
         if (attempts >= MAX_ATTEMPTS) {
-            return new ClarifyDecision(false, true, questions(missing), missing, attempts);
+            repository.reset(sessionId);
+            return new ClarifyDecision(false, true, questions(missing), missing, attempts, resolvedMessage);
         }
-        int attempt = repository.increment(sessionId);
-        return new ClarifyDecision(true, false, questions(missing), missing, attempt);
+        repository.savePending(sessionId, resolvedMessage);
+        int attempt = repository.current(sessionId);
+        return new ClarifyDecision(true, false, questions(missing), missing, attempt, resolvedMessage);
     }
 
     /**

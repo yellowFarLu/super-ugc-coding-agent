@@ -21,7 +21,7 @@ public class PiiRedactionService {
         this.interceptRepository = interceptRepository;
     }
 
-    public SafetyDecision handle(String direction, String text, String digest) {
+    public SafetyDecision handle(String direction, String sessionId, String userId, String text, String digest) {
         Optional<String> anonymized = presidioPiiClient.anonymize(text);
         boolean degraded = false;
         String redacted;
@@ -39,7 +39,7 @@ public class PiiRedactionService {
         if (!redacted.equals(text)) {
             SafetyDecision decision = new SafetyDecision(
                     SafetyDecision.Action.REDACT, rules, digest, redacted, degraded);
-            interceptRepository.save(direction, decision, String.join(",", rules));
+            interceptRepository.save(direction, decision, String.join(",", rules), sessionId, userId, text);
             return decision;
         }
         return new SafetyDecision(SafetyDecision.Action.ALLOW, List.of(), digest, text, degraded);

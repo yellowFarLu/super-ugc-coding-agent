@@ -33,6 +33,18 @@ public class ClarifyAttemptRepository {
         jdbcTemplate.update("DELETE FROM clarify_attempt WHERE session_id = ?", sessionId);
     }
 
+    public String pendingMessage(String sessionId) {
+        return jdbcTemplate.query("SELECT pending_message FROM clarify_attempt WHERE session_id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, sessionId);
+    }
+
+    public void savePending(String sessionId, String message) {
+        jdbcTemplate.update("""
+                INSERT INTO clarify_attempt (session_id, attempts, pending_message) VALUES (?, 1, ?)
+                ON DUPLICATE KEY UPDATE attempts = attempts + 1, pending_message = VALUES(pending_message)
+                """, sessionId, message);
+    }
+
     public void deleteAll() {
         jdbcTemplate.update("DELETE FROM clarify_attempt");
     }
