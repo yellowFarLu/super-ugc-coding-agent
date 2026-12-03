@@ -32,6 +32,7 @@ public final class TaskStateMachine {
         Map<TaskState, Map<TaskEvent, TaskState>> edges = new EnumMap<>(TaskState.class);
         edges.put(TaskState.PENDING, edgesOf(
                 Map.entry(TaskEvent.START, TaskState.RUNNING),
+                Map.entry(TaskEvent.FAIL, TaskState.FAILED),
                 Map.entry(TaskEvent.CANCEL, TaskState.CANCELLED)));
         edges.put(TaskState.RUNNING, edgesOf(
                 Map.entry(TaskEvent.CLARIFY, TaskState.WAITING_CONFIRM),

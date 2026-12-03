@@ -1,12 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listSnapshots, projectId, snapshotDiff, type Snapshot } from "../../../api";
 import { useRollback } from "./useRollback";
+import { VersionDiff } from "./VersionDiff";
+
+type OpenDiff = {
+  id: string;
+  current: Snapshot;
+  previous?: Snapshot;
+  text: string;
+  loading: boolean;
+  error: boolean;
+};
 
 export function VersionList() {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [openDiff, setOpenDiff] = useState<{ id: string; text: string } | null>(null);
+  const [openDiff, setOpenDiff] = useState<OpenDiff | null>(null);
+  const diffRequestId = useRef(0);
 
   async function load() {
     setLoading(true);
@@ -30,19 +41,37 @@ export function VersionList() {
 
   async function toggleDiff(snapshot: Snapshot) {
     if (openDiff?.id === snapshot.snapshotId) {
+      diffRequestId.current += 1;
       setOpenDiff(null);
       return;
     }
+    const requestId = ++diffRequestId.current;
     const index = snapshots.findIndex((item) => item.snapshotId === snapshot.snapshotId);
-    if (index <= 0) {
-      setOpenDiff({ id: snapshot.snapshotId, text: "没有更早版本可比较" });
+    const previous = index > 0 ? snapshots[index - 1] : undefined;
+    if (!previous) {
+      setOpenDiff({ id: snapshot.snapshotId, current: snapshot, text: "没有上一版本可比较", loading: false, error: false });
       return;
     }
+
+    setOpenDiff({ id: snapshot.snapshotId, current: snapshot, previous, text: "", loading: true, error: false });
     try {
-      const text = await snapshotDiff(snapshots[index - 1].snapshotId, snapshot.snapshotId);
-      setOpenDiff({ id: snapshot.snapshotId, text });
+      const text = await snapshotDiff(previous.snapshotId, snapshot.snapshotId);
+      if (diffRequestId.current !== requestId) {
+        return;
+      }
+      setOpenDiff({ id: snapshot.snapshotId, current: snapshot, previous, text, loading: false, error: false });
     } catch (ex) {
-      setOpenDiff({ id: snapshot.snapshotId, text: ex instanceof Error ? ex.message : "加载 diff 失败" });
+      if (diffRequestId.current !== requestId) {
+        return;
+      }
+      setOpenDiff({
+        id: snapshot.snapshotId,
+        current: snapshot,
+        previous,
+        text: ex instanceof Error ? ex.message : "加载 diff 失败",
+        loading: false,
+        error: true
+      });
     }
   }
 
@@ -68,15 +97,28 @@ export function VersionList() {
               {snapshot.revertedFrom && <span className="muted"> · 回滚生成</span>}
             </div>
             <div className="actions">
-              <button onClick={() => void toggleDiff(snapshot)}>查看 diff</button>
+              <button
+                data-testid={`view-diff-${snapshot.snapshotId}`}
+                aria-expanded={openDiff?.id === snapshot.snapshotId}
+                onClick={() => void toggleDiff(snapshot)}
+              >
+                {openDiff?.id === snapshot.snapshotId ? "收起 diff" : "查看 diff"}
+              </button>
               <button data-testid={`rollback-${snapshot.snapshotId}`} onClick={() => rollback.request(snapshot)}>
                 回滚
               </button>
             </div>
-            {openDiff?.id === snapshot.snapshotId && (
-              <pre data-testid="version-diff" className="diff">
-                {openDiff.text}
-              </pre>
+            {openDiff?.id === snapshot.snapshotId && !openDiff.previous && <p className="muted">{openDiff.text}</p>}
+            {openDiff?.id === snapshot.snapshotId && openDiff.previous && openDiff.loading && (
+              <p className="muted">正在加载版本差异…</p>
+            )}
+            {openDiff?.id === snapshot.snapshotId && openDiff.error && <p className="error">{openDiff.text}</p>}
+            {openDiff?.id === snapshot.snapshotId && openDiff.previous && !openDiff.loading && !openDiff.error && (
+              <VersionDiff
+                previousVersion={openDiff.previous.version}
+                currentVersion={openDiff.current.version}
+                diff={openDiff.text}
+              />
             )}
           </li>
         ))}

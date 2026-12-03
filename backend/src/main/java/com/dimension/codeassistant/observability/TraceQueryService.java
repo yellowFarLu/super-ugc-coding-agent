@@ -2,7 +2,10 @@ package com.dimension.codeassistant.observability;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
+import com.dimension.codeassistant.agent.task.AgentTaskView;
+import com.dimension.codeassistant.agent.task.AgentTaskStore;
 import org.springframework.stereotype.Service;
 
 /**
@@ -12,9 +15,11 @@ import org.springframework.stereotype.Service;
 public class TraceQueryService {
 
     private final EventRepository eventRepository;
+    private final AgentTaskStore taskStore;
 
-    public TraceQueryService(EventRepository eventRepository) {
+    public TraceQueryService(EventRepository eventRepository, AgentTaskStore taskStore) {
         this.eventRepository = eventRepository;
+        this.taskStore = taskStore;
     }
 
     public ExecutionTrace query(String sessionId) {
@@ -39,5 +44,23 @@ public class TraceQueryService {
         return "TOOL_CALL".equals(event.stage())
                 || "apply_patch".equals(event.method())
                 || event.method().startsWith("tool:");
+    }
+
+    /**
+     * 增量暴露当前活跃任务的事件流（agent_task_event），仅读不写；
+     * 不改变 {@link #query(String)} 默认响应。会话无活跃任务时返回空视图。
+     */
+    public TaskEventView queryTaskEvents(String sessionId) {
+        Optional<AgentTaskView> view = taskStore.currentView(sessionId);
+        if (view.isEmpty()) {
+            return new TaskEventView(sessionId, null, List.of());
+        }
+        String taskId = view.get().task().taskId();
+        return new TaskEventView(sessionId, taskId, taskStore.events(taskId));
+    }
+
+    /** 按任务回放事件流（含已终态任务），用于事后诊断，不改变默认追踪响应。 */
+    public TaskEventView queryTaskEventsByTask(String taskId) {
+        return new TaskEventView(null, taskId, taskStore.events(taskId));
     }
 }

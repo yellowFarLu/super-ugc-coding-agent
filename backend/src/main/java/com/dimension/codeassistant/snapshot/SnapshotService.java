@@ -55,6 +55,22 @@ public class SnapshotService {
         return PatchDiffer.diff(a.afterCode(), b.afterCode());
     }
 
+    public Snapshot commitCurrent(String projectId, String sessionId) {
+        List<Snapshot> existing = list(projectId);
+        Snapshot previous = existing.isEmpty() ? null : existing.get(existing.size() - 1);
+        String currentCode = editorBridge.getDocument();
+        return create(new SnapshotDraft(
+                projectId,
+                previous == null ? "" : previous.afterCode(),
+                currentCode,
+                previous == null ? null : previous.variablesJson(),
+                previous == null ? null : previous.assetsJson(),
+                sessionId,
+                null,
+                previous == null ? 0L : previous.version(),
+                null));
+    }
+
     public RollbackResult rollback(String snapshotId) {
         Snapshot target = repository.get(snapshotId);
         String currentCode = editorBridge.getDocument();

@@ -75,7 +75,13 @@ public class RestKnowledgeClient {
                 log.warn("knowledge rest returned {} for query={}", response.statusCode(), query.query());
                 return KnowledgeResult.degraded();
             }
-            return parse(response.body());
+            KnowledgeResult result = parse(response.body());
+            if (!result.isDegraded()) {
+                log.info("knowledge rest succeeded sources={} contextChars={} confidence={} query={}",
+                        result.sources().size(), result.context() == null ? 0 : result.context().length(),
+                        result.confidence(), query.query());
+            }
+            return result;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return KnowledgeResult.degraded();

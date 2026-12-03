@@ -15,7 +15,8 @@ final class LayerClassifier {
         if (name.contains("背景") || name.contains("background") || name.contains("bg")) {
             return "BACKGROUND";
         }
-        if (name.contains("按钮") || name.contains("button") || name.contains("btn")) {
+        if (name.contains("按钮") || name.contains("button") || name.contains("btn")
+                || name.matches(".*(开始|继续|读取|退出|返回|确定|取消|确认|保存|教程|关闭|购买).*")) {
             return "BUTTON";
         }
         if (name.contains("文字") || name.contains("标题") || name.contains("text") || name.contains("title")) {

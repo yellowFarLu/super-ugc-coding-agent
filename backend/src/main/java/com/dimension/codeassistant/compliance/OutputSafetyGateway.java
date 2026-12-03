@@ -26,15 +26,15 @@ public class OutputSafetyGateway {
         this.interceptRepository = interceptRepository;
     }
 
-    public SafetyDecision checkOutput(String text) {
+    public SafetyDecision checkOutput(String sessionId, String userId, String text) {
         String safeText = text == null ? "" : text;
         String digest = Digests.sha256Prefix(safeText);
         if (LEAK.matcher(safeText).find()) {
             SafetyDecision decision = new SafetyDecision(
                     SafetyDecision.Action.BLOCK, List.of("SYSTEM_PROMPT_LEAK"), digest, safeText, false);
-            interceptRepository.save("OUTPUT", decision, "SYSTEM_PROMPT_LEAK");
+            interceptRepository.save("OUTPUT", decision, "SYSTEM_PROMPT_LEAK", sessionId, userId, safeText);
             return decision;
         }
-        return piiRedactionService.handle("OUTPUT", safeText, digest);
+        return piiRedactionService.handle("OUTPUT", sessionId, userId, safeText, digest);
     }
 }

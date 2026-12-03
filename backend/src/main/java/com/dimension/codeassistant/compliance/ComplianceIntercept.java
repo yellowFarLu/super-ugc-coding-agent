@@ -8,5 +8,8 @@ public record ComplianceIntercept(
         String action,
         String rule,
         String digest,
+        String sessionId,
+        String userId,
+        String content,
         Instant createdAt) {
 }

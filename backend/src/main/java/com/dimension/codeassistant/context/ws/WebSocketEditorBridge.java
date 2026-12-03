@@ -20,6 +20,7 @@ import com.dimension.codeassistant.context.model.Position;
 import com.dimension.codeassistant.context.model.ProjectSymbol;
 import com.dimension.codeassistant.context.model.RegisterResult;
 import com.dimension.codeassistant.context.model.Selection;
+import com.dimension.codeassistant.context.model.UiRegistration;
 import com.dimension.codeassistant.context.model.VariableSpec;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -95,6 +96,11 @@ public class WebSocketEditorBridge implements EditorBridge {
     }
 
     @Override
+    public RegisterResult registerPsdUi(UiRegistration registration) {
+        return objectMapper.convertValue(call("registerPsdUi", registration), RegisterResult.class);
+    }
+
+    @Override
     public boolean unregisterVariable(String name) {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("name", name);
@@ -104,6 +110,18 @@ public class WebSocketEditorBridge implements EditorBridge {
     @Override
     public String getDocument() {
         return call("getDocument", null).path("content").asText();
+    }
+
+    @Override
+    public String getScope() {
+        return call("getScope", null).path("scope").asText("");
+    }
+
+    @Override
+    public void setScope(String scope) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("scope", scope == null ? "" : scope);
+        call("setScope", payload);
     }
 
     public String wsUrl() {

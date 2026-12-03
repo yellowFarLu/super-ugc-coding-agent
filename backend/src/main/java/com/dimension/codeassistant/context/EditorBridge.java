@@ -8,6 +8,7 @@ import com.dimension.codeassistant.context.model.Position;
 import com.dimension.codeassistant.context.model.ProjectSymbol;
 import com.dimension.codeassistant.context.model.RegisterResult;
 import com.dimension.codeassistant.context.model.Selection;
+import com.dimension.codeassistant.context.model.UiRegistration;
 import com.dimension.codeassistant.context.model.VariableSpec;
 
 /**
@@ -27,7 +28,19 @@ public interface EditorBridge {
 
     RegisterResult registerVariable(VariableSpec spec);
 
+    RegisterResult registerPsdUi(UiRegistration registration);
+
     boolean unregisterVariable(String name);
 
     String getDocument();
+
+    /** 当前工作范围（剧情/函数/UI界面），无则空串。 */
+    default String getScope() {
+        return "";
+    }
+
+    /** 设置当前工作范围。 */
+    default void setScope(String scope) {
+        /* no-op default */
+    }
 }

@@ -7,5 +7,6 @@ public record SessionMessage(
         String sessionId,
         String role,
         String content,
+        String image,
         Instant createdAt) {
 }

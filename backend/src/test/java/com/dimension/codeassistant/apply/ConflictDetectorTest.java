@@ -68,6 +68,19 @@ class ConflictDetectorTest {
     }
 
     @Test
+    void insertion_patch_ignores_stale_selection() {
+        ProjectContext withSelection = new ProjectContext(
+                new CursorContext("script.lua", new Position(0, 0)),
+                new Selection(new Position(0, 0), new Position(0, 5), "other"),
+                List.of(),
+                List.of());
+        // oldCode 为空的纯插入（如模板装配）不应受编辑器残留选区影响
+        CodePatch patch = patch("script.lua", List.of(), List.of());
+
+        assertThat(detector.detect(patch, withSelection).blocked()).isFalse();
+    }
+
+    @Test
     void clean_patch_is_not_blocked() {
         CodePatch patch = patch("script.lua", List.of(new VariableSpec("atk", "number", "1")), List.of("hp"));
 

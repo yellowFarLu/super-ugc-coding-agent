@@ -1,5 +1,6 @@
 package com.dimension.codeassistant.observability;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 
 /**
@@ -16,7 +17,17 @@ public record TraceEvent(
         String outputDigest,
         long durationMs,
         String result,
-        String errorCode) {
+        String errorCode,
+        Long inputTokens,
+        Long outputTokens,
+        Long totalTokens,
+        BigDecimal estimatedCostYuan) {
+
+    public TraceEvent(String eventId, String traceId, String sessionId, String turnId, String stage, String method,
+                      String inputDigest, String outputDigest, long durationMs, String result, String errorCode) {
+        this(eventId, traceId, sessionId, turnId, stage, method, inputDigest, outputDigest,
+                durationMs, result, errorCode, null, null, null, null);
+    }
 
     public TraceEvent {
         requireText(eventId, "eventId");

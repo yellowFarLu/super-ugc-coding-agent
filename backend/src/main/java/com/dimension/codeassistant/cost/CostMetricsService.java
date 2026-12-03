@@ -1,12 +1,13 @@
 package com.dimension.codeassistant.cost;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * 成本看板指标：只聚合真实 trace_event 与缓存计数；没有样本的指标显式输出 missing。
+ * 成本看板指标：聚合真实 trace_event、模型 usage 与缓存计数；没有样本的指标显式输出 missing。
  */
 @Service
 public class CostMetricsService {
@@ -30,6 +31,29 @@ public class CostMetricsService {
                 "SELECT duration_ms FROM trace_event ORDER BY duration_ms", Long.class);
         Long p95 = durations.isEmpty() ? null : durations.get(percentileIndex(durations.size()));
 
+        TokenTotals tokens = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) AS samples,
+                       COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                       COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                       COALESCE(SUM(total_tokens), 0) AS total_tokens
+                FROM trace_event
+                WHERE total_tokens IS NOT NULL
+                """, (rs, rowNum) -> new TokenTotals(
+                rs.getLong("samples"),
+                rs.getLong("input_tokens"),
+                rs.getLong("output_tokens"),
+                rs.getLong("total_tokens")));
+        Long costSamples = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM trace_event WHERE estimated_cost_yuan IS NOT NULL", Long.class);
+        BigDecimal estimatedCost = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(estimated_cost_yuan), 0) FROM trace_event", BigDecimal.class);
+        String tokenMetrics = tokens == null || tokens.samples() == 0
+                ? "missing"
+                : "输入 " + tokens.inputTokens() + " · 输出 " + tokens.outputTokens() + " · 总计 " + tokens.totalTokens();
+        String costMetrics = costSamples == null || costSamples == 0 || estimatedCost == null
+                ? "missing"
+                : "¥" + estimatedCost.stripTrailingZeros().toPlainString() + "（估算）";
+
         ToolResultCache.CacheStats stats = cache.stats();
         return new CostMetrics(
                 eventCount,
@@ -39,8 +63,11 @@ public class CostMetricsService {
                 stats.hits(),
                 stats.misses(),
                 stats.hitRate(),
-                "missing",
-                "missing");
+                tokenMetrics,
+                costMetrics);
+    }
+
+    private record TokenTotals(long samples, long inputTokens, long outputTokens, long totalTokens) {
     }
 
     private int percentileIndex(int size) {

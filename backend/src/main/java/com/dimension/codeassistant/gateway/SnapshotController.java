@@ -58,6 +58,26 @@ public class SnapshotController {
         }
     }
 
+    @PostMapping("/commit")
+    public ResponseEntity<?> commit(@RequestBody CommitRequest request) {
+        if (request == null || request.projectId() == null || request.projectId().isBlank()
+                || request.sessionId() == null || request.sessionId().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "INVALID_REQUEST"));
+        }
+        try {
+            return ResponseEntity.ok(snapshotService.commitCurrent(request.projectId(), request.sessionId()));
+        } catch (OptimisticLockException ex) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "VERSION_CONFLICT", "reason", ex.getMessage()));
+        } catch (EditorBridgeException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", ex.code(), "reason", ex.getMessage()));
+        }
+    }
+
+    public record CommitRequest(String projectId, String sessionId) {
+    }
+
     public record RollbackRequest(String snapshotId) {
     }
 }

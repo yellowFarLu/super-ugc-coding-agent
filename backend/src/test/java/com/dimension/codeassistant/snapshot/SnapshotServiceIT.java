@@ -104,6 +104,29 @@ class SnapshotServiceIT {
     }
 
     @Test
+    void commit_current_editor_creates_incrementing_versions_and_diff() {
+        String projectId = "project-commit-" + System.nanoTime();
+        String firstCode = "local hp = 100\n";
+        String secondCode = "local hp = 100\nlocal atk = 10\n";
+        editorBridge.insertAt(new Position(0, 0), firstCode);
+
+        Snapshot first = snapshotService.commitCurrent(projectId, "session-commit");
+
+        assertThat(first.version()).isEqualTo(1);
+        assertThat(first.beforeCode()).isEmpty();
+        assertThat(first.afterCode()).isEqualTo(firstCode);
+        assertThat(first.sourceSessionId()).isEqualTo("session-commit");
+
+        editorBridge.replaceRange(new Position(0, 0), endPosition(firstCode), secondCode);
+        Snapshot second = snapshotService.commitCurrent(projectId, "session-commit");
+
+        assertThat(second.version()).isEqualTo(2);
+        assertThat(second.beforeCode()).isEqualTo(firstCode);
+        assertThat(second.afterCode()).isEqualTo(secondCode);
+        assertThat(snapshotService.diff(first.snapshotId(), second.snapshotId())).contains("+local atk = 10");
+    }
+
+    @Test
     void stale_expected_version_is_rejected() {
         String projectId = "project-lock-" + System.nanoTime();
         snapshotService.create(new SnapshotDraft(projectId, "", "a", null, null, null, null, null, null));

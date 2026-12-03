@@ -1,0 +1,1 @@
+org.springframework.context.ApplicationContextInitializer=com.dimension.codeassistant.memory.MemoryExtractionSchedulingTestInitializer

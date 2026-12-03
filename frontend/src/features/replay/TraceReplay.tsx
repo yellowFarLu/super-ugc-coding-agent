@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ApiError, fetchTrace, type ExecutionTrace } from "../../api";
 
 export function TraceReplay() {
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionId] = useState(() => window.localStorage.getItem("chat.currentSession") ?? "");
   const [trace, setTrace] = useState<ExecutionTrace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

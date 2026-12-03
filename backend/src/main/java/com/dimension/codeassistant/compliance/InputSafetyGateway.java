@@ -27,15 +27,15 @@ public class InputSafetyGateway {
         this.interceptRepository = interceptRepository;
     }
 
-    public SafetyDecision checkInput(String text) {
+    public SafetyDecision checkInput(String sessionId, String userId, String text) {
         String safeText = text == null ? "" : text;
         String digest = Digests.sha256Prefix(safeText);
         if (INJECTION.matcher(safeText).find()) {
             SafetyDecision decision = new SafetyDecision(
                     SafetyDecision.Action.BLOCK, List.of("PROMPT_INJECTION"), digest, safeText, false);
-            interceptRepository.save("INPUT", decision, "PROMPT_INJECTION");
+            interceptRepository.save("INPUT", decision, "PROMPT_INJECTION", sessionId, userId, safeText);
             return decision;
         }
-        return piiRedactionService.handle("INPUT", safeText, digest);
+        return piiRedactionService.handle("INPUT", sessionId, userId, safeText, digest);
     }
 }

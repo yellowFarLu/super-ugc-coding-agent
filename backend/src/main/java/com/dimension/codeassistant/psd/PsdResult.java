@@ -13,9 +13,20 @@ public record PsdResult(
         boolean degraded,
         String degradedReason,
         int parallelism,
-        long elapsedMs) {
+        long elapsedMs,
+        String documentId,
+        List<Preview> previews) {
 
     public PsdResult {
         layers = List.copyOf(layers == null ? List.of() : layers);
+        previews = List.copyOf(previews == null ? List.of() : previews);
+    }
+
+    public PsdResult withPreviews(String id, List<Preview> layerPreviews) {
+        return new PsdResult(width, height, layerCount, layers, degraded, degradedReason, parallelism, elapsedMs,
+                id, layerPreviews);
+    }
+
+    public record Preview(int index, String url, int x, int y, int width, int height, long bytes) {
     }
 }
