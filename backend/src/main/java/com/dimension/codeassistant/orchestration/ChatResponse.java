@@ -9,7 +9,14 @@ public record ChatResponse(
         String content,
         List<String> codeBlocks,
         ClarifyCard clarify,
-        String enrichedRequirement) {
+        String enrichedRequirement,
+        String taskId,
+        Integer documentVersion) {
+
+    public ChatResponse(String turnId, String content, List<String> codeBlocks, ClarifyCard clarify,
+            String enrichedRequirement) {
+        this(turnId, content, codeBlocks, clarify, enrichedRequirement, null, null);
+    }
 
     public ChatResponse(String turnId, String content, List<String> codeBlocks, ClarifyCard clarify) {
         this(turnId, content, codeBlocks, clarify, null);

@@ -107,6 +107,18 @@ class UserMemoryServiceIT {
     }
 
     @Test
+    void prompt_path_preserves_items_beyond_legacy_limit_for_assembler() {
+        sessionService.create("u1", "新路径原始档案");
+        for (int i = 0; i < 21; i++) {
+            memoryService.create("u1", MemoryCategory.FACT, "事实" + i, "short");
+        }
+
+        String prompt = memoryService.promptFragmentForUser("u1");
+
+        assertThat(prompt).contains("事实20").contains("事实0");
+    }
+
+    @Test
     void validates_text_category_and_ownership() {
         UserMemory created = memoryService.create("u1", MemoryCategory.FACT, "事实", "内容");
 

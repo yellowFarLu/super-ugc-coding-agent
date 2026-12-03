@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,7 @@ import org.springframework.test.context.DynamicPropertySource;
 })
 class KnowledgeChatFlowTest {
 
+    private static final String RUN_ID = UUID.randomUUID().toString().replace("-", "");
     private static final HttpServer WIKI = startServer();
     private static final HttpServer MODEL = startServer();
     private static final ConcurrentLinkedQueue<String> WIKI_REQUESTS = new ConcurrentLinkedQueue<>();
@@ -55,16 +57,14 @@ class KnowledgeChatFlowTest {
         MODEL.createContext("/v1/chat/completions", exchange -> {
             String request = read(exchange);
             MODEL_REQUESTS.add(request);
-            if (request.contains("\"stream\":true")) {
-                respond(exchange, 200, "text/event-stream", """
-                        data: {"choices":[{"delta":{"content":"已根据知识文档回答。"}}]}
-
-                        data: [DONE]
-
-                        """);
+            if (request.contains("【检索到的知识】")) {
+                respond(exchange, 200, "application/json",
+                        "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"已根据知识文档回答。\"}}]}");
             } else {
                 respond(exchange, 200, "application/json",
-                        "{\"choices\":[{\"message\":{\"content\":\"已根据知识文档回答。\"}}]}");
+                        "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\","
+                                + "\"type\":\"function\",\"function\":{\"name\":\"knowledge_search\","
+                                + "\"arguments\":\"" + knowledgeArguments(request) + "\"}}]}}]}");
             }
         });
         WIKI.start();
@@ -104,7 +104,7 @@ class KnowledgeChatFlowTest {
     @Test
     void knowledge_question_retrieves_wiki_and_injects_context_before_model() {
         ResponseEntity<Map> response = restTemplate.postForEntity("/api/chat", request(
-                "trace-knowledge-sync", "session-knowledge-sync", "你的知识库有哪些知识"), Map.class);
+                "trace-knowledge-sync", RUN_ID + "-knowledge", "你的知识库有哪些知识"), Map.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(WIKI_REQUESTS).singleElement().satisfies(body -> assertThat(body)
@@ -119,7 +119,7 @@ class KnowledgeChatFlowTest {
     @Test
     void platform_api_how_to_question_also_retrieves_knowledge() {
         ResponseEntity<Map> response = restTemplate.postForEntity("/api/chat", request(
-                "trace-knowledge-api", "session-knowledge-api", "如何注册变量"), Map.class);
+                "trace-knowledge-api", RUN_ID + "-knowledge-api", "如何注册变量"), Map.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(WIKI_REQUESTS).singleElement().satisfies(body -> assertThat(body)
@@ -129,7 +129,7 @@ class KnowledgeChatFlowTest {
     @Test
     void stream_emits_searching_then_document_count_before_answer() {
         ResponseEntity<String> response = restTemplate.postForEntity("/api/chat/stream", request(
-                "trace-knowledge-stream", "session-knowledge-stream", "你的知识库有哪些知识"), String.class);
+                "trace-knowledge-stream", RUN_ID + "-knowledge-stream", "你的知识库有哪些知识"), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         String body = response.getBody();
@@ -139,6 +139,14 @@ class KnowledgeChatFlowTest {
         assertThat(body.indexOf("\"status\":\"searching\""))
                 .isLessThan(body.indexOf("\"status\":\"completed\""));
         assertThat(body.indexOf("\"status\":\"completed\"")).isLessThan(body.indexOf("event:delta"));
+    }
+
+    private static String knowledgeArguments(String request) {
+        int current = request.indexOf("【当前用户输入】");
+        int end = current < 0 ? -1 : request.indexOf("</current_input>", current);
+        String input = current >= 0 ? request.substring(current, end < 0 ? request.length() : end) : request;
+        String query = input.contains("如何注册变量") ? "如何注册变量" : "你的知识库有哪些知识";
+        return "{\\\"query\\\":\\\"" + query + "\\\",\\\"version\\\":\\\"2.0\\\",\\\"topK\\\":5}";
     }
 
     private static HttpEntity<Map<String, String>> request(String traceId, String sessionId, String message) {

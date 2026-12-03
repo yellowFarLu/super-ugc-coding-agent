@@ -6,6 +6,7 @@ import com.dimension.codeassistant.compliance.InputSafetyGateway;
 import com.dimension.codeassistant.compliance.SafetyDecision;
 import com.dimension.codeassistant.orchestration.AssistantChatService;
 import com.dimension.codeassistant.orchestration.ChatRequest;
+import com.dimension.codeassistant.orchestration.ChatRequestException;
 import com.dimension.codeassistant.orchestration.ChatResponse;
 import com.dimension.codeassistant.orchestration.ModelUnavailableException;
 import com.dimension.codeassistant.session.SessionRecord;
@@ -70,6 +71,14 @@ public class ChatController {
     public ResponseEntity<Map<String, String>> handleModelUnavailable(ModelUnavailableException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(Map.of("error", ex.errorCode()));
+    }
+
+    @ExceptionHandler(ChatRequestException.class)
+    public ResponseEntity<Map<String, String>> handleChatRequest(ChatRequestException ex) {
+        HttpStatus status = "INVALID_REQUEST".equals(ex.errorCode())
+                ? HttpStatus.BAD_REQUEST : HttpStatus.CONFLICT;
+        return ResponseEntity.status(status)
+                .body(Map.of("error", ex.errorCode(), "message", ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

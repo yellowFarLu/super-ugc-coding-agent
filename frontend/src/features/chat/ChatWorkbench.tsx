@@ -1,13 +1,18 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import {
   ApiError,
+  answerQuestion,
+  cancelTask,
   commitCurrentCode,
+  confirmDocument,
+  confirmPermission,
   createSession,
   deleteSession,
   editorAnalyzeStream,
   editorCorrectStream,
   editorOptimizeStream,
   forkSession,
+  getActiveTask,
   insertEditorCode,
   listMessages,
   listSessions,
@@ -21,7 +26,9 @@ import {
   getEditorScope,
   setEditorScope,
   type AssembleResult,
+  type ChatReply,
   type ChatSession,
+  type ChatStreamHandlers,
   type ClarifyCard,
   type CodePatch,
   type EditorStreamHandlers,
@@ -34,9 +41,22 @@ import {
 } from "../../api";
 import { EditorPanel, type EditorCodeState } from "../editor/EditorPanel";
 import { AgentMessage } from "./AgentMessage";
+import { ProductDocumentCard } from "./ProductDocumentCard";
 import { TemplateConfirmCard } from "./TemplateConfirmCard";
 import { isPsdLayerExportable, PsdPanel } from "./PsdPanel";
 import { executePsdUi, PsdUiPreview } from "./PsdUiPreview";
+import {
+  activeDocument,
+  deriveInputLock,
+  isDocumentWaiting,
+  isPermissionWaiting,
+  isQuestionWaiting,
+  latestToolStatus,
+  resolveSubmitAction,
+  toolStatusLabel,
+  type AgentTaskView,
+  type TaskToolStatus
+} from "./agentTask";
 
 const CURRENT_SESSION_KEY = "chat.currentSession";
 const PSD_RUNTIME_KEY = "chat.psdRuntime";
@@ -55,13 +75,7 @@ type PsdSessionSnapshot = {
   selected: number[];
   types: Record<number, string>;
   assetDirectory: string;
-  fileName?: string | null;
-  /** undefined 表示旧快照未记录锚点；null 表示排在所有消息之前 */
-  anchorMessageId?: string | null;
 };
-
-/** 时间线锚点：afterMessageId 为 null 表示排在所有消息之前。 */
-type TimelineAnchor = { afterMessageId: string | null };
 
 function readPsdSessionSnapshot(sessionIdValue: string): PsdSessionSnapshot | null {
   try {
@@ -76,9 +90,7 @@ function readPsdSessionSnapshot(sessionIdValue: string): PsdSessionSnapshot | nu
           generated: value.generated ?? null,
           selected: value.selected ?? [],
           types: value.types ?? {},
-          assetDirectory: value.assetDirectory ?? "assets/psd_ui",
-          fileName: value.fileName ?? null,
-          anchorMessageId: value.anchorMessageId
+          assetDirectory: value.assetDirectory ?? "assets/psd_ui"
         }
       : null;
   } catch {
@@ -120,6 +132,9 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
   const [draft, setDraft] = useState("");
   const [clarify, setClarify] = useState<ClarifyCard | null>(null);
   const [enrichedRequirement, setEnrichedRequirement] = useState<string | null>(null);
+  const [activeTask, setActiveTask] = useState<AgentTaskView | null>(null);
+  const [toolStatus, setToolStatus] = useState<TaskToolStatus | null>(null);
+  const [documentError, setDocumentError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [knowledgeStatus, setKnowledgeStatus] = useState<KnowledgeSearchEvent | null>(null);
@@ -151,12 +166,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
   const [psdAssetDirectory, setPsdAssetDirectory] = useState("assets/psd_ui");
   const [psdGen, setPsdGen] = useState<PsdGenerateResult | null>(null);
   const [psdGenerating, setPsdGenerating] = useState(false);
-  const [psdFileName, setPsdFileName] = useState<string | null>(null);
-  // PSD 任务与运行结果按发生位置插入消息时间线，而不是固定在会话底部
-  const [psdAnchor, setPsdAnchor] = useState<TimelineAnchor | null>(null);
-  const [runAnchor, setRunAnchor] = useState<TimelineAnchor | null>(null);
-  const psdPanelRef = useRef<HTMLDivElement | null>(null);
-  const psdScrollPendingRef = useRef(false);
   const [editorRefresh, setEditorRefresh] = useState(0);
   const [panelOpen, setPanelOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -170,6 +179,8 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
   const currentIdRef = useRef("");
   const psdSessionRef = useRef("");
   const sendTokenRef = useRef(0);
+  const sendingRef = useRef(false);
+  const activeTaskTokenRef = useRef(0);
   const sessionListTokenRef = useRef(0);
   const actionTokenRef = useRef(0);
   const runTokenRef = useRef(0);
@@ -225,10 +236,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
       setPsdSelected(new Set(snapshot?.selected ?? []));
       setPsdTypes(snapshot?.types ?? {});
       setPsdAssetDirectory(snapshot?.assetDirectory ?? "assets/psd_ui");
-      setPsdFileName(snapshot?.fileName ?? null);
-      setPsdAnchor(
-        snapshot?.anchorMessageId === undefined ? null : { afterMessageId: snapshot.anchorMessageId }
-      );
       return;
     }
     try {
@@ -239,9 +246,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
           generated: psdGen,
           selected: [...psdSelected],
           types: psdTypes,
-          assetDirectory: psdAssetDirectory,
-          fileName: psdFileName,
-          anchorMessageId: psdAnchor ? psdAnchor.afterMessageId : undefined
+          assetDirectory: psdAssetDirectory
         } satisfies PsdSessionSnapshot));
       } else {
         window.sessionStorage.removeItem(key);
@@ -249,26 +254,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     } catch {
       /* 浏览器禁用存储或超出配额时仍保留当前页能力 */
     }
-  }, [currentId, psdResult, psdGen, psdSelected, psdTypes, psdAssetDirectory, psdFileName, psdAnchor]);
-
-  // PSD 面板插入会话时间线后，把面板顶部滚入可视区（面板较高，避免只露出底部）
-  useEffect(() => {
-    if (!psdResult || !psdScrollPendingRef.current) {
-      return;
-    }
-    psdScrollPendingRef.current = false;
-    const container = scrollRef.current;
-    const card = psdPanelRef.current;
-    if (container && card) {
-      container.scrollTop =
-        card.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 12;
-    }
-  }, [psdResult, psdGen]);
-
-  /** 当前消息时间线的末尾锚点；没有消息时返回 null（排在会话开头）。 */
-  function lastMessageAnchor(items: SessionMessage[]): TimelineAnchor {
-    return { afterMessageId: items.length ? items[items.length - 1].messageId : null };
-  }
+  }, [currentId, psdResult, psdGen, psdSelected, psdTypes, psdAssetDirectory]);
 
   const loadSessions = useCallback(async (selectId?: string) => {
     const token = ++sessionListTokenRef.current;
@@ -291,6 +277,23 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     return items;
   }, []);
 
+  /** 服务端 active 任务视图是等待/锁定的唯一权威；读取失败时不伪造任务状态。 */
+  const refreshActiveTask = useCallback(async (sid: string) => {
+    const token = ++activeTaskTokenRef.current;
+    try {
+      const view = await getActiveTask(sid);
+      if (token !== activeTaskTokenRef.current || currentIdRef.current !== sid) {
+        return;
+      }
+      setActiveTask(view);
+      if (!view) {
+        setDocumentError(null);
+      }
+    } catch {
+      /* active 视图读取失败保持现状，不写入本地伪任务 */
+    }
+  }, []);
+
   /** 切换/新建会话时让旧会话的在途结果不再影响当前界面。
    *  注意：聊天流刻意不中止——后端会继续生成并落库，切回旧会话仍能看到完整回答；只隔离 UI 更新。
    *  编辑器动作是一次性产物，直接中止底层请求。 */
@@ -298,9 +301,14 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     sendTokenRef.current += 1;
     actionTokenRef.current += 1;
     runTokenRef.current += 1;
+    activeTaskTokenRef.current += 1;
     actionAbortRef.current?.abort();
+    sendingRef.current = false;
     setSending(false);
     setStage(null);
+    setActiveTask(null);
+    setToolStatus(null);
+    setDocumentError(null);
     setActionRunning(false);
     setActionLabel(null);
     setActionStreaming(false);
@@ -319,7 +327,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     setEnrichedRequirement(null);
     setActionOutput(null);
     setRunResult(null);
-    setRunAnchor(null);
     setError(null);
     setNotice(null);
     setDrawerOpen(false);
@@ -357,6 +364,9 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     }
     let active = true;
     setKnowledgeStatus(null);
+    // 页面加载/切换会话时与 listMessages 并行拉取服务端 active 任务视图；
+    // refreshActiveTask 自带 token/currentIdRef 隔离，慢响应不会污染当前会话，失败也不伪造本地状态。
+    void refreshActiveTask(currentId);
     listMessages(currentId)
       .then((items) => {
         if (active) {
@@ -373,6 +383,16 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     };
   }, [currentId]);
 
+  // 活动任务只由本会话的流事件和服务端 active 视图在动作后刷新驱动；
+  // 页面刷新后的任务恢复由后续恢复任务负责，避免打开历史会话时误锁输入。
+  useEffect(() => {
+    if (!currentId) {
+      setActiveTask(null);
+      setToolStatus(null);
+      setDocumentError(null);
+    }
+  }, [currentId]);
+
   // 跟随当前对话末尾，而不是包含 PSD 持久面板的整个容器底部。
   useEffect(() => {
     const node = scrollRef.current;
@@ -387,7 +407,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
       ? node.scrollTop + marker.getBoundingClientRect().bottom - node.getBoundingClientRect().top - node.clientHeight
       : node.scrollHeight;
     node.scrollTop = targetTop;
-  }, [messages, stage, sending, knowledgeStatus, actionOutput, actionRunning, runResult, clarify, suggestions, error, notice]);
+  }, [messages, stage, sending, knowledgeStatus, activeTask, toolStatus, actionOutput, actionRunning, runResult, clarify, suggestions, error, notice]);
 
   // 分析结果可能很长：首次出现时滚到结果卡片顶部（而不是底部），后续增量不打断阅读
   useEffect(() => {
@@ -522,7 +542,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     setEnrichedRequirement(null);
     setActionOutput(null);
     setRunResult(null);
-    setRunAnchor(null);
     try {
       const title = newSessionTitle(
         sessions.map((item) => item.title),
@@ -565,50 +584,19 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     }
   }
 
-  function sendText(text: string) {
-    if (!currentId || !text || sending) {
-      return;
-    }
-    const sid = currentId;
-    if (streamingSessionsRef.current.has(sid)) {
-      setError("该会话的上一条回答仍在生成中，请稍候再发送。");
-      return;
-    }
-    const token = ++sendTokenRef.current;
-    const image = imageDataUrl || undefined;
-    const now = new Date().toISOString();
-    // 本地占位消息：用户消息立即上屏，助手消息随 delta 逐字增长，done 后用服务端真实消息校准
-    const localUserId = `local-user-${token}`;
-    const localAssistantId = `local-assistant-${token}`;
-    streamingSessionsRef.current.add(sid);
-    setSending(true);
-    setStage("waiting");
-    setError(null);
-    setNotice(null);
-    setActionOutput(null);
-    setClarify(null);
-    setEnrichedRequirement(null);
-    setKnowledgeStatus(null);
-    setDraft("");
-    setImageDataUrl(null);
-    stickToBottomRef.current = true;
-    setMessages((prev) => [
-      ...prev,
-      { messageId: localUserId, sessionId: sid, role: "USER", content: text, image: image ?? null, createdAt: now },
-      { messageId: localAssistantId, sessionId: sid, role: "ASSISTANT", content: "", createdAt: now }
-    ]);
-
+  /** 所有聊天/任务动作流共用：本地占位消息、delta 增长、done 后按服务端消息校准。 */
+  function beginAssistantStream(
+    sid: string,
+    token: number,
+    localAssistantId: string,
+    start: (handlers: ChatStreamHandlers) => AbortController
+  ) {
     const isStale = () => token !== sendTokenRef.current || currentIdRef.current !== sid;
     const resync = () => {
       listMessages(sid)
         .then((items) => {
           if (!isStale()) {
             setMessages(items);
-            // 本地占位消息落库后被真实 ID 替换，锚在占位消息上的卡片要迁移到最新消息之后
-            const remapLocalAnchor = (anchor: TimelineAnchor | null) =>
-              anchor?.afterMessageId?.startsWith("local-") ? lastMessageAnchor(items) : anchor;
-            setPsdAnchor(remapLocalAnchor);
-            setRunAnchor(remapLocalAnchor);
           }
         })
         .catch(() => {
@@ -618,10 +606,25 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
         });
     };
 
-    sendChatStream(sid, text, scope || undefined, image, {
+    start({
       onKnowledge: (event) => {
         if (!isStale()) {
           setKnowledgeStatus(event);
+        }
+      },
+      onTask: (view) => {
+        if (!isStale()) {
+          setActiveTask(view);
+        }
+      },
+      onDocument: () => {
+        if (!isStale()) {
+          void refreshActiveTask(sid);
+        }
+      },
+      onTool: (status) => {
+        if (!isStale()) {
+          setToolStatus(status);
         }
       },
       onDelta: (chunk) => {
@@ -642,15 +645,17 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
           setClarify(card);
         }
       },
-      onDone: (reply) => {
+      onDone: (reply: ChatReply) => {
         streamingSessionsRef.current.delete(sid);
         if (isStale()) {
           return;
         }
+        sendingRef.current = false;
         setClarify(reply.clarify);
         setEnrichedRequirement(reply.enrichedRequirement);
         setSending(false);
         setStage(null);
+        void refreshActiveTask(sid);
         resync();
       },
       onError: (ex) => {
@@ -658,12 +663,133 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
         if (isStale()) {
           return;
         }
+        sendingRef.current = false;
         setSending(false);
         setStage(null);
         setError(readError(ex));
+        if (ex.code === "DOCUMENT_VERSION_CONFLICT" || ex.code === "DOCUMENT_CONFIRMATION_REQUIRED") {
+          setDocumentError("产品文档版本已更新，请确认最新版本后继续。");
+          void refreshActiveTask(sid);
+        } else if (ex.code === "TASK_STATE_CONFLICT" || ex.code === "TASK_NOT_OWNED") {
+          // 服务端任务已经推进/取消时，界面必须回到服务端真实状态，避免停在过期等待卡上重复提交。
+          void refreshActiveTask(sid);
+        } else {
+          // 断流或其它错误后同样以服务端 active 视图为准：展示可恢复状态，而不是停在过期或空白界面；
+          // 这里不自动重发，AbortController 也只取消当前 UI 请求，不删除服务端检查点。
+          void refreshActiveTask(sid);
+        }
         resync();
       }
     });
+  }
+
+  function startComposerStream(
+    sid: string,
+    userMessage: { content: string; image: string | null } | null,
+    start: (handlers: ChatStreamHandlers) => AbortController
+  ) {
+    if (sendingRef.current) {
+      return;
+    }
+    if (streamingSessionsRef.current.has(sid)) {
+      setError("该会话的上一条回答仍在生成中，请稍候再发送。");
+      return;
+    }
+    const token = ++sendTokenRef.current;
+    const now = new Date().toISOString();
+    const localAssistantId = `local-assistant-${token}`;
+    streamingSessionsRef.current.add(sid);
+    sendingRef.current = true;
+    setSending(true);
+    setStage("waiting");
+    setError(null);
+    setNotice(null);
+    setActionOutput(null);
+    setClarify(null);
+    setEnrichedRequirement(null);
+    setKnowledgeStatus(null);
+    setToolStatus(null);
+    setDocumentError(null);
+    setDraft("");
+    setImageDataUrl(null);
+    stickToBottomRef.current = true;
+    const optimistic: SessionMessage[] = [];
+    if (userMessage) {
+      optimistic.push({
+        messageId: `local-user-${token}`,
+        sessionId: sid,
+        role: "USER",
+        content: userMessage.content,
+        image: userMessage.image,
+        createdAt: now
+      });
+    }
+    optimistic.push({
+      messageId: localAssistantId,
+      sessionId: sid,
+      role: "ASSISTANT",
+      content: "",
+      createdAt: now
+    });
+    setMessages((prev) => [...prev, ...optimistic]);
+    beginAssistantStream(sid, token, localAssistantId, start);
+  }
+
+  function sendText(text: string) {
+    if (!currentId || !text || sendingRef.current) {
+      return;
+    }
+    const sid = currentId;
+    const action = resolveSubmitAction(activeTask);
+    if (action === "blocked") {
+      setError("任务正在执行或等待权限确认，暂时不能发送新消息。");
+      return;
+    }
+    const taskId = activeTask?.task.taskId;
+    if (action === "answer" && !taskId) {
+      setError("任务状态尚未就绪，请稍候再试。");
+      return;
+    }
+    const image = action === "start" ? imageDataUrl || null : null;
+    startComposerStream(sid, { content: text, image }, (handlers) =>
+      action === "answer" && taskId
+        ? answerQuestion(taskId, sid, text, handlers)
+        : sendChatStream(sid, text, scope || undefined, image ?? undefined, handlers)
+    );
+  }
+
+  function handleConfirmDocument(version: number) {
+    if (!currentId || !activeTask || sendingRef.current) {
+      return;
+    }
+    const sid = currentId;
+    const taskId = activeTask.task.taskId;
+    startComposerStream(sid, null, (handlers) => confirmDocument(taskId, sid, version, handlers));
+  }
+
+  function handleConfirmPermission() {
+    if (!currentId || !activeTask || sendingRef.current) {
+      return;
+    }
+    const sid = currentId;
+    const taskId = activeTask.task.taskId;
+    const stepId = `step-${activeTask.task.currentStep}`;
+    startComposerStream(sid, null, (handlers) => confirmPermission(taskId, sid, stepId, handlers));
+  }
+
+  /** 取消当前活动任务：只调用服务端取消，随后以服务端 active 视图为准同步界面，不写本地伪状态。 */
+  async function handleCancelTask() {
+    if (!currentId || !activeTask || sendingRef.current) {
+      return;
+    }
+    const sid = currentId;
+    const taskId = activeTask.task.taskId;
+    try {
+      await cancelTask(taskId, sid);
+    } catch (ex) {
+      setError(readError(ex));
+    }
+    void refreshActiveTask(sid);
   }
 
   function handleSend() {
@@ -686,8 +812,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
     setRunRunning(true);
     setError(null);
     setRunResult(null);
-    // 运行结果跟在本次运行发生的会话位置之后
-    setRunAnchor(lastMessageAnchor(messages));
     try {
       let result: LuaRunResult;
       const psdRuntime = psdGen && psdResult
@@ -994,10 +1118,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
       const result = await parsePsd(file, currentId);
       setPsdFile(file);
       setPsdResult(result);
-      setPsdFileName(file.name);
-      // PSD 任务插入到当前会话位置，后续对话继续排在其后
-      setPsdAnchor(lastMessageAnchor(messages));
-      psdScrollPendingRef.current = true;
       setPsdSelected(new Set(result.layers
         .filter((layer) => layer.visible && isPsdLayerExportable(layer) && layer.classification !== "BACKGROUND")
         .map((layer) => layer.index)));
@@ -1041,6 +1161,25 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
   }
 
   const current = sessions.find((item) => item.sessionId === currentId) ?? null;
+  const inputLock = deriveInputLock(activeTask, sending);
+  const currentDocument = activeDocument(activeTask);
+  const showDocument = isDocumentWaiting(activeTask) && Boolean(currentDocument);
+  const showClarify = isQuestionWaiting(activeTask) && Boolean(clarify);
+  const showPermission = isPermissionWaiting(activeTask);
+  const shownToolStatus = toolStatus ?? latestToolStatus(activeTask);
+  const canCancelTask = Boolean(
+    activeTask &&
+      (activeTask.task.state === "WAITING_CONFIRM" ||
+        activeTask.task.state === "RUNNING" ||
+        activeTask.task.state === "PENDING" ||
+        activeTask.task.state === "SUSPENDED")
+  );
+  const composerPlaceholder =
+    inputLock.mode === "answer"
+      ? "请输入你的回答…"
+      : inputLock.mode === "revision"
+        ? "如需修改产品文档，请说明修改要求…"
+        : "和 编辑器助教 聊天...";
 
   async function copyCurrentSessionId() {
     if (!currentId) {
@@ -1053,109 +1192,6 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
       setError(readError(ex));
     }
   }
-
-  const psdAnchorId = psdAnchor ? psdAnchor.afterMessageId : null;
-  const runAnchorId = runAnchor ? runAnchor.afterMessageId : null;
-  const psdAtTop = !!psdAnchor && psdAnchor.afterMessageId === null;
-  const psdInline = !!psdAnchorId && messages.some((message) => message.messageId === psdAnchorId);
-  const psdAtEnd = !!psdResult && !psdAtTop && !psdInline;
-  const runAtTop = !!runAnchor && runAnchor.afterMessageId === null;
-  const runInline = !!runAnchorId && messages.some((message) => message.messageId === runAnchorId);
-  const runAtEnd = !!runResult && !runAtTop && !runInline;
-
-  // PSD 转 UI 作为会话内的一轮内容渲染，后续消息继续排在其后，而不是常驻会话底部
-  const psdTurn = psdResult ? (
-    <div className="agent-turn" data-testid="psd-turn" ref={psdPanelRef}>
-      <div className="agent-msg user">
-        <div className="agent-bubble">🎨 PSD 转 UI{psdFileName ? `：${psdFileName}` : ""}</div>
-      </div>
-      <PsdPanel
-        result={psdResult}
-        selected={psdSelected}
-        typeOverrides={psdTypes}
-        assetDirectory={psdAssetDirectory}
-        generating={psdGenerating}
-        onToggle={togglePsdLayer}
-        onSelectAll={() => setPsdSelected(new Set(psdResult.layers
-          .filter(isPsdLayerExportable).map((layer) => layer.index)))}
-        onSelectNone={() => setPsdSelected(new Set())}
-        onTypeChange={(index, value) => setPsdTypes((current) => ({ ...current, [index]: value }))}
-        onAssetDirectoryChange={setPsdAssetDirectory}
-        onGenerate={() => void handleGenerateUi()}
-      />
-      {psdGen && (
-        <div data-testid="psd-generate-result" className="agent-card">
-          <h3>PSD 转 UI 结果</h3>
-          <p className="muted">
-            导出切图 {psdGen.slices.length} 张，画布 {psdGen.width}×{psdGen.height}
-            {psdGen.degraded ? ` ⚠️ 降级：${psdGen.degradedReason}` : ""}
-          </p>
-          <p data-testid="psd-insert-status" className={psdGen.inserted ? "" : "error"}>
-            {psdGen.inserted
-              ? `已写入编辑器（光标 → 行 ${psdGen.insertLine}:${psdGen.insertCharacter}）`
-              : `未写入编辑器：${psdGen.insertError ?? "未知原因"}`}
-          </p>
-          <p data-testid="psd-registration-status" className={psdGen.registered ? "" : "error"}>
-            {psdGen.registered
-              ? `已注册 UI：${psdGen.uiName}，并登记 ${psdGen.slices.length} 个真实素材`
-              : `UI/素材未注册：${psdGen.registrationError ?? "未知原因"}`}
-          </p>
-          <ul>
-            {psdGen.slices.map((slice) => (
-              <li key={slice.index} data-testid={`psd-slice-${slice.index}`}>
-                [{slice.classification}] {slice.name} — {slice.path} ({slice.width}×{slice.height}, {Math.round(slice.bytes / 1024)}KB)
-              </li>
-            ))}
-          </ul>
-          <details open>
-            <summary>生成的 JavaScript 代码</summary>
-            <pre data-testid="psd-generated-code" className="agent-stdout">{psdGen.generatedCode}</pre>
-          </details>
-          <PsdUiPreview result={psdGen} parsed={psdResult} />
-        </div>
-      )}
-    </div>
-  ) : null;
-
-  const runCard = runResult ? (
-    <div data-testid="lua-run-result" className="agent-card">
-      <h3>
-        {runResult.ok ? "✅ 运行成功" : runResult.timedOut ? "⏱️ 运行超时" : "❌ 运行失败"}
-      </h3>
-      <p className="muted" style={{ fontSize: 12 }}>
-        <span data-testid="run-language">{runResult.language === "js" ? "JS 运行器" : "Lua 运行器"}</span>
-        {" · "}耗时 {runResult.durationMs}ms · 注入工程桩 {runResult.stubbedSymbols.length} 个
-        {runResult.stubbedSymbols.length > 0 ? `（${runResult.stubbedSymbols.join("、")}）` : ""}
-      </p>
-      {runResult.stdout && (
-        <div style={{ marginTop: 8 }}>
-          <strong style={{ fontSize: 13 }}>输出</strong>
-          <pre data-testid="lua-run-stdout" className="agent-stdout">
-            {runResult.stdout}
-          </pre>
-        </div>
-      )}
-      {runResult.error && (
-        <div style={{ marginTop: 8, fontSize: 13 }}>
-          <p data-testid="lua-run-error" className="agent-run-error">
-            {runResult.error.kind}
-            {runResult.error.line != null ? ` · 第 ${runResult.error.line} 行` : ""}：
-            {runResult.error.message}
-          </p>
-          <button data-testid="run-error-feedback" disabled={sending} onClick={() => sendRuntimeErrorToAssistant(runResult)}>
-            把报错发给助手修复
-          </button>
-        </div>
-      )}
-      <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-        {runResult.runtime === "browser-ac"
-          ? "运行环境：浏览器 JavaScript + 本地 ac 兼容渲染，真实加载 PSD 切图，非易次元官方引擎。"
-          : runResult.language === "js"
-            ? "运行环境：本地真实 JavaScript 运行时（GraalJS 沙箱，禁宿主访问），工程函数/变量以桩注入，非易次元引擎。"
-            : "运行环境：本地真实 Lua 5.2 运行时（LuaJ），工程函数/变量以桩注入，非易次元引擎。"}
-      </p>
-    </div>
-  ) : null;
 
   return (
     <section className={`agent-workspace ${panelOpen ? "" : "panel-closed"}`} data-testid="chat-workbench">
@@ -1347,42 +1383,37 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
               </div>
             )}
 
-            {psdAtTop && psdTurn}
-            {runAtTop && runCard}
-
-            {messages.map((message, index) => (
-              <Fragment key={message.messageId}>
-                {message.role === "USER" ? (
-                  <div
-                    data-testid={`chat-message-${index}`}
-                    className="agent-msg user"
-                  >
-                    <div className="agent-bubble">
-                      {message.image && (
-                        <img
-                          className="agent-msg-image"
-                          data-testid={`chat-message-image-${index}`}
-                          src={message.image}
-                          alt="用户上传的图片"
-                        />
-                      )}
-                      {message.content && <span>{message.content}</span>}
-                    </div>
+            {messages.map((message, index) =>
+              message.role === "USER" ? (
+                <div
+                  key={message.messageId}
+                  data-testid={`chat-message-${index}`}
+                  className="agent-msg user"
+                >
+                  <div className="agent-bubble">
+                    {message.image && (
+                      <img
+                        className="agent-msg-image"
+                        data-testid={`chat-message-image-${index}`}
+                        src={message.image}
+                        alt="用户上传的图片"
+                      />
+                    )}
+                    {message.content && <span>{message.content}</span>}
                   </div>
-                ) : (
-                  <AgentMessage
-                    testId={`chat-message-${index}`}
-                    content={message.content}
-                    streaming={sending && index === messages.length - 1}
-                    onInsert={handleInsertCode}
-                    onReview={handlePreviewCode}
-                    onRegenerate={handleRegenerate}
-                  />
-                )}
-                {psdInline && message.messageId === psdAnchorId && psdTurn}
-                {runInline && message.messageId === runAnchorId && runCard}
-              </Fragment>
-            ))}
+                </div>
+              ) : (
+                <AgentMessage
+                  key={message.messageId}
+                  testId={`chat-message-${index}`}
+                  content={message.content}
+                  streaming={sending && index === messages.length - 1}
+                  onInsert={handleInsertCode}
+                  onReview={handlePreviewCode}
+                  onRegenerate={handleRegenerate}
+                />
+              )
+            )}
 
             {sending && stage === "waiting" && (
               <div data-testid="agent-thinking" className="agent-thinking">
@@ -1426,8 +1457,45 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
               </div>
             )}
 
-            {runAtEnd && runCard}
-            {psdAtEnd && psdTurn}
+            {runResult && (
+              <div data-testid="lua-run-result" className="agent-card">
+                <h3>
+                  {runResult.ok ? "✅ 运行成功" : runResult.timedOut ? "⏱️ 运行超时" : "❌ 运行失败"}
+                </h3>
+                <p className="muted" style={{ fontSize: 12 }}>
+                  <span data-testid="run-language">{runResult.language === "js" ? "JS 运行器" : "Lua 运行器"}</span>
+                  {" · "}耗时 {runResult.durationMs}ms · 注入工程桩 {runResult.stubbedSymbols.length} 个
+                  {runResult.stubbedSymbols.length > 0 ? `（${runResult.stubbedSymbols.join("、")}）` : ""}
+                </p>
+                {runResult.stdout && (
+                  <div style={{ marginTop: 8 }}>
+                    <strong style={{ fontSize: 13 }}>输出</strong>
+                    <pre data-testid="lua-run-stdout" className="agent-stdout">
+                      {runResult.stdout}
+                    </pre>
+                  </div>
+                )}
+                {runResult.error && (
+                  <div style={{ marginTop: 8, fontSize: 13 }}>
+                    <p data-testid="lua-run-error" className="agent-run-error">
+                      {runResult.error.kind}
+                      {runResult.error.line != null ? ` · 第 ${runResult.error.line} 行` : ""}：
+                      {runResult.error.message}
+                    </p>
+                    <button data-testid="run-error-feedback" disabled={sending} onClick={() => sendRuntimeErrorToAssistant(runResult)}>
+                      把报错发给助手修复
+                    </button>
+                  </div>
+                )}
+                <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                  {runResult.runtime === "browser-ac"
+                    ? "运行环境：浏览器 JavaScript + 本地 ac 兼容渲染，真实加载 PSD 切图，非易次元官方引擎。"
+                    : runResult.language === "js"
+                      ? "运行环境：本地真实 JavaScript 运行时（GraalJS 沙箱，禁宿主访问），工程函数/变量以桩注入，非易次元引擎。"
+                      : "运行环境：本地真实 Lua 5.2 运行时（LuaJ），工程函数/变量以桩注入，非易次元引擎。"}
+                </p>
+              </div>
+            )}
 
             {knowledgeStatus && (
               <div data-testid="knowledge-search-status" className="agent-thinking knowledge-search">
@@ -1439,9 +1507,90 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
               </div>
             )}
 
+            {shownToolStatus && (
+              <div data-testid="agent-tool-status" className="agent-thinking agent-tool-status">
+                {`工具 ${shownToolStatus.tool}：${toolStatusLabel(shownToolStatus.status)}`}
+              </div>
+            )}
+
+            {showDocument && currentDocument && (
+              <ProductDocumentCard
+                document={currentDocument}
+                busy={sending}
+                error={documentError}
+                onConfirm={handleConfirmDocument}
+              />
+            )}
+
+            {showPermission && (
+              <div data-testid="permission-card" className="agent-card agent-permission">
+                <h3>权限确认</h3>
+                <p className="muted">任务正在等待权限确认，确认后才会继续执行。</p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    data-testid="permission-confirm"
+                    disabled={sending}
+                    onClick={() => handleConfirmPermission()}
+                  >
+                    {sending ? "确认中…" : "确认并继续"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div ref={liveTurnEndRef} data-testid="live-turn-end" />
 
-            {enrichedRequirement && (
+            {psdResult && (
+              <PsdPanel
+                result={psdResult}
+                selected={psdSelected}
+                typeOverrides={psdTypes}
+                assetDirectory={psdAssetDirectory}
+                generating={psdGenerating}
+                onToggle={togglePsdLayer}
+                onSelectAll={() => setPsdSelected(new Set(psdResult.layers
+                  .filter(isPsdLayerExportable).map((layer) => layer.index)))}
+                onSelectNone={() => setPsdSelected(new Set())}
+                onTypeChange={(index, value) => setPsdTypes((current) => ({ ...current, [index]: value }))}
+                onAssetDirectoryChange={setPsdAssetDirectory}
+                onGenerate={() => void handleGenerateUi()}
+              />
+            )}
+
+            {psdGen && psdResult && (
+              <div data-testid="psd-generate-result" className="agent-card">
+                <h3>PSD 转 UI 结果</h3>
+                <p className="muted">
+                  导出切图 {psdGen.slices.length} 张，画布 {psdGen.width}×{psdGen.height}
+                  {psdGen.degraded ? ` ⚠️ 降级：${psdGen.degradedReason}` : ""}
+                </p>
+                <p data-testid="psd-insert-status" className={psdGen.inserted ? "" : "error"}>
+                  {psdGen.inserted
+                    ? `已写入编辑器（光标 → 行 ${psdGen.insertLine}:${psdGen.insertCharacter}）`
+                    : `未写入编辑器：${psdGen.insertError ?? "未知原因"}`}
+                </p>
+                <p data-testid="psd-registration-status" className={psdGen.registered ? "" : "error"}>
+                  {psdGen.registered
+                    ? `已注册 UI：${psdGen.uiName}，并登记 ${psdGen.slices.length} 个真实素材`
+                    : `UI/素材未注册：${psdGen.registrationError ?? "未知原因"}`}
+                </p>
+                <ul>
+                  {psdGen.slices.map((slice) => (
+                    <li key={slice.index} data-testid={`psd-slice-${slice.index}`}>
+                      [{slice.classification}] {slice.name} — {slice.path} ({slice.width}×{slice.height}, {Math.round(slice.bytes / 1024)}KB)
+                    </li>
+                  ))}
+                </ul>
+                <details open>
+                  <summary>生成的 JavaScript 代码</summary>
+                  <pre data-testid="psd-generated-code" className="agent-stdout">{psdGen.generatedCode}</pre>
+                </details>
+                <PsdUiPreview result={psdGen} parsed={psdResult} />
+              </div>
+            )}
+
+            {enrichedRequirement && !showDocument && (
               <div data-testid="requirement-enriched" className="agent-card">
                 <h3>需求丰富</h3>
                 <p>已将原始需求与补充回答合并，后续生成使用以下完整需求：</p>
@@ -1449,7 +1598,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
               </div>
             )}
 
-            {clarify && (
+            {showClarify && clarify && (
               <div data-testid="clarify-card" className="agent-card">
                 <h3>需求澄清</h3>
                 <ul>
@@ -1459,6 +1608,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
                 </ul>
                 <p className="muted">缺失要素：{clarify.missingElements.join("、") || "无"}</p>
                 {clarify.fallback && <p className="muted">已达到澄清上限，将按兜底处理。</p>}
+                <p data-testid="clarify-waiting" className="muted">等待回答，回答后继续</p>
               </div>
             )}
 
@@ -1566,12 +1716,24 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
               </button>
             </div>
 
-            <div className="agent-composer">
+            {!sending && activeTask && inputLock.hint && (
+              <div data-testid="agent-task-state" className={`agent-task-state ${inputLock.locked ? "locked" : ""}`}>
+                <span>{inputLock.hint}</span>
+                {canCancelTask && (
+                  <button type="button" data-testid="agent-task-cancel" onClick={() => void handleCancelTask()}>
+                    取消任务
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className={`agent-composer ${inputLock.locked ? "locked" : ""}`}>
               <textarea
                 ref={composerRef}
                 data-testid="chat-input"
                 value={draft}
-                placeholder="和 编辑器助教 聊天..."
+                placeholder={composerPlaceholder}
+                disabled={inputLock.locked}
                 onChange={(event) => setDraft(event.target.value)}
                 onPaste={handlePaste}
                 onKeyDown={handleComposerKeyDown}
@@ -1624,7 +1786,7 @@ export function ChatWorkbench({ refreshToken = 0, onPreviewPatch }: Props) {
                   type="button"
                   className="agent-send"
                   data-testid="chat-send"
-                  disabled={!currentId || !draft.trim() || sending}
+                  disabled={!currentId || !draft.trim() || inputLock.locked}
                   onClick={() => void handleSend()}
                   title="发送"
                 >

@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.dimension.codeassistant.agent.model.AgentAction;
+import com.dimension.codeassistant.agent.model.AgentModelRequest;
+import com.dimension.codeassistant.agent.model.AgentModelResponse;
 import com.dimension.codeassistant.clarify.ClarifyAttemptRepository;
 import com.dimension.codeassistant.gateway.SseSender;
 import com.dimension.codeassistant.orchestration.AssistantChatService;
@@ -32,8 +35,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/ugc_assistant_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8",
         "spring.datasource.username=root",
-        "spring.datasource.password=",
-        "assistant.memory.extraction.poll-ms=600000"
+        "spring.datasource.password="
 })
 class AssistantChatMemoryIT {
 
@@ -199,11 +201,23 @@ class AssistantChatMemoryIT {
 
         @Override
         public Completion complete(String prompt) {
-            prompts.add(prompt);
+            // 仅用于范围守卫的模型判定；聊天决策走 completeActions。
+            return new Completion("IN_SCOPE", null);
+        }
+
+        @Override
+        public AgentModelResponse completeActions(AgentModelRequest request) {
+            prompts.add(request.prompt());
             if (fail) {
                 throw new ModelUnavailableException("TEST_MODEL_FAILURE");
             }
-            return new Completion("确定回复", null);
+            if (request.prompt().contains("【原始需求】\n新增")) {
+                return new AgentModelResponse(List.of(new AgentAction(AgentAction.Type.ASK_USER,
+                        "ask_user", com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                        .put("question", "请补充目标平台版本"), "请补充目标平台版本")), null);
+            }
+            return new AgentModelResponse(List.of(new AgentAction(AgentAction.Type.FINAL_RESPONSE,
+                    null, null, "确定回复")), null);
         }
 
         String lastPrompt() {

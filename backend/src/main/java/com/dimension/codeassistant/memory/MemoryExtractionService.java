@@ -12,7 +12,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-import com.dimension.codeassistant.orchestration.ModelClient;
+import com.dimension.codeassistant.orchestration.PromptAssemblingModelClient;
 import com.dimension.codeassistant.session.SessionRecord;
 import com.dimension.codeassistant.session.SessionRepository;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -37,7 +37,7 @@ public class MemoryExtractionService {
     private final UserMemorySettingsRepository settingsRepository;
     private final MemoryExtractionJobRepository jobRepository;
     private final UserMemoryRepository memoryRepository;
-    private final ModelClient modelClient;
+    private final PromptAssemblingModelClient modelClient;
     private final ObjectMapper objectMapper;
     private final ScheduledExecutorService heartbeatExecutor;
 
@@ -45,7 +45,7 @@ public class MemoryExtractionService {
                                    UserMemorySettingsRepository settingsRepository,
                                    MemoryExtractionJobRepository jobRepository,
                                    UserMemoryRepository memoryRepository,
-                                   ModelClient modelClient,
+                                   PromptAssemblingModelClient modelClient,
                                    ObjectMapper objectMapper) {
         this.sessionRepository = sessionRepository;
         this.settingsRepository = settingsRepository;
@@ -96,7 +96,7 @@ public class MemoryExtractionService {
                 jobRepository.markSucceeded(jobId, attemptCount);
                 return;
             }
-            String response = modelClient.complete(buildExtractionPrompt(job)).content();
+            String response = modelClient.complete(buildExtractionRequest(job), null).content();
             MemoryExtractionResult result = parseResult(response);
             if (!settingsRepository.isAutoEnabled(job.userId())) {
                 jobRepository.markSucceeded(jobId, attemptCount);
@@ -186,25 +186,27 @@ public class MemoryExtractionService {
         return value == null || value.isNull() ? null : value.textValue();
     }
 
-    private String buildExtractionPrompt(MemoryExtractionJob job) {
-        String existing = memoryRepository.listForPrompt(job.userId(), 20).stream()
-                .map(memory -> "- [%s] %s：%s".formatted(memory.category(), memory.name(), memory.content()))
-                .collect(Collectors.joining("\n"));
-        return """
+    private PromptRequest buildExtractionRequest(MemoryExtractionJob job) {
+        String systemRules = """
                 你是用户全局记忆提炼器。只提取可跨会话复用的稳定用户背景、偏好、工作约定、长期决策和事实。
                 不提取一次性任务细节、临时代码片段或完整聊天原文；不提取密码、访问令牌、密钥等敏感信息。
-                没有值得保存的信息时返回空数组。只返回 JSON，不要 Markdown：
+                已有用户档案仅供去重，没有值得保存的信息时返回空数组。
+                """;
+        String taskConstraints = """
+                只返回 JSON，不要 Markdown：
                 {"memories":[{"category":"PREFERENCE","name":"回复语言","content":"偏好使用中文回复"}]}
                 category 只能是 PROFILE、PREFERENCE、CONVENTION、DECISION、FACT；name 最长 128 字符，content 最长 2000 字符，最多 5 条。
                 用户、来源和来源会话由服务端决定，不要在 JSON 中输出这些字段。
-
-                【已有记忆，仅供去重】
-                %s
+                """;
+        String currentInput = """
                 【本轮用户输入】
                 %s
                 【本轮完整助手回复】
                 %s
-                """.formatted(existing, job.userMessage(), job.assistantMessage());
+                """.formatted(job.userMessage(), job.assistantMessage());
+        return new PromptRequest("MEMORY_EXTRACTION", systemRules, taskConstraints,
+                new MemoryQuery(job.userId(), job.sessionId(), null, "提取稳定用户记忆", "", false, false),
+                null, null, List.of(), currentInput);
     }
 
     private ValidMemory validate(MemoryExtractionResult.Entry entry) {

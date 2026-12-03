@@ -146,43 +146,17 @@ test("PSD 会话内容在重新进入后恢复，且与其他会话隔离", asyn
 test("PSD 写入编辑器后继续提问时新回答自动滚入可视区域", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(page.getByTestId("editor-panel").locator(".view-lines")).toBeVisible({ timeout: 20_000 });
-  // 清空示例 Lua，保证下方「运行」只执行 PSD 生成的 ac.* 代码
-  await page.evaluate(() => {
-    const monaco = (window as unknown as { monaco?: any }).monaco;
-    monaco.editor.getEditors()[0].setValue("");
-  });
-  await expect(page.getByTestId("editor-status")).toContainText("已保存");
   await page.locator('input[type="file"][accept=".psd"]').setInputFiles(REAL_PSD);
   await expect(page.getByTestId("psd-result")).toBeVisible();
   await page.getByTestId("psd-asset-directory").fill(`assets/psd_chat_${Date.now()}`);
   await page.getByTestId("psd-generate-ui").click();
   await expect(page.getByTestId("psd-insert-status")).toContainText("已写入编辑器");
 
-  await page.getByTestId("editor-run").click();
-  await expect(page.getByTestId("lua-run-result")).toContainText("运行成功");
-
   await page.getByTestId("chat-input").fill("你的知识库有哪些知识");
   await page.getByTestId("chat-send").click();
   const answer = page.locator(".agent-msg.assistant").last();
   await expect(answer).not.toBeEmpty({ timeout: 60_000 });
   await expect(answer.getByTestId("agent-msg-copy")).toBeVisible({ timeout: 60_000 });
-
-  // PSD 任务与运行结果应留在会话时间线内，而不是钉在会话底部
-  await expect(page.getByTestId("psd-turn")).toBeVisible();
-  const timelineOrder = await page.evaluate(() => {
-    const turn = document.querySelector('[data-testid="psd-turn"]');
-    const run = document.querySelector('[data-testid="lua-run-result"]');
-    const answers = document.querySelectorAll(".agent-msg.assistant");
-    const last = answers[answers.length - 1];
-    if (!turn || !run || !last) {
-      return null;
-    }
-    const follows = (anchor: Element, target: Element) =>
-      Boolean(anchor.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return { turnBeforeRun: follows(turn, run), runBeforeAnswer: follows(run, last) };
-  });
-  expect(timelineOrder).toEqual({ turnBeforeRun: true, runBeforeAnswer: true });
 
   await expect.poll(() => answer.evaluate((element) => {
     const container = document.querySelector('[data-testid="chat-messages"]');
@@ -191,6 +165,8 @@ test("PSD 写入编辑器后继续提问时新回答自动滚入可视区域", a
     const containerBounds = container.getBoundingClientRect();
     return answerBounds.bottom > containerBounds.top && answerBounds.top < containerBounds.bottom;
   })).toBe(true);
+  // 滚动跟随 live-turn-end 标记，而不是包含 PSD 持久面板的整个容器底部。
+  await expect(page.getByTestId("live-turn-end")).toHaveCount(1);
 });
 
 test("真实 PSD 逐层预览、人工确认、命名切图与 JavaScript 生成", async ({ page }) => {

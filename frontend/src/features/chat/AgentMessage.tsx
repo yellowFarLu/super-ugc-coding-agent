@@ -5,6 +5,8 @@ type Segment = { kind: "text"; text: string } | { kind: "code"; lang: string; co
 type Props = {
   content: string;
   testId?: string;
+  /** 覆盖根节点 class；产品文档卡等复用 Markdown 渲染时不再伪装成助手消息。 */
+  className?: string;
   /** 正在流式输出：隐藏消息级操作，并在末尾显示光标 */
   streaming?: boolean;
   onInsert?: (code: string) => void;
@@ -154,7 +156,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** 助手消息：正文直排 + 代码块卡片 + 消息级操作（复制 / 重新生成）。 */
-export function AgentMessage({ content, testId, streaming = false, onInsert, onReview, onRegenerate }: Props) {
+export function AgentMessage({ content, testId, className, streaming = false, onInsert, onReview, onRegenerate }: Props) {
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState<number | null>(null);
   const segments = splitSegments(content);
@@ -174,7 +176,7 @@ export function AgentMessage({ content, testId, streaming = false, onInsert, onR
   }
 
   return (
-    <div className="agent-msg assistant" data-testid={testId}>
+    <div className={className ?? "agent-msg assistant"} data-testid={testId}>
       <div className="agent-msg-body">
         {segments.map((segment, index) =>
           segment.kind === "code" ? (

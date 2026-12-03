@@ -34,7 +34,7 @@ public class KnowledgeToolProvider {
             "version":{"type":"string","description":"平台版本，1.0 或 2.0"},\
             "domain":{"type":"string","description":"业务域过滤，如 dimension"},\
             "topK":{"type":"integer","description":"返回片段数量上限"}},\
-            "required":["query","version"]}}}""";
+            "additionalProperties":false,"required":["query","version"]}}}""";
 
     private final RestKnowledgeClient client;
     private final ToolRegistry registry;

@@ -66,7 +66,7 @@ code{font-family:var(--font-mono);font-size:.91em;color:var(--navy2);overflow-wr
 .talk p{margin:0;color:#44546a;font-size:14px}
 .talk .step-no{display:inline-flex;width:25px;height:25px;border-radius:7px;background:var(--soft-blue);color:var(--blue);align-items:center;justify-content:center;margin-right:8px;font-family:var(--font-mono);font-size:12px}
 .boundary{margin-top:16px;background:var(--soft-amber);border:1px solid #efd69e;border-radius:12px;padding:17px 20px}
-.boundary h3{margin:0 0 7px;color:#85500c;font-size:16px}.boundary p{margin:6px 0 0;color:#6f5734;font-size:14px}
+.boundary h3{margin:0 0 7px;color:#85500c;font-size:16px}.boundary p{margin:0;color:#6f5734;font-size:14px}
 .code-index{background:var(--navy);color:#cfdbec;border-radius:12px;padding:18px 22px;margin-top:24px;font-size:12px}
 .code-index strong{color:#ffffff}.code-index code{color:#bcd1eb}
 footer{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
@@ -80,128 +80,111 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
 <header class="hero">
   <div class="hero-top">
     <div><h1>次元助手 · 分层架构图</h1><p>从用户意图到代码写回：一张图看懂 ugc-coding-agent 的层次、边界与真实信息流</p></div>
-    <span class="hero-badge">双工作树开发态 · 2026-12-01</span>
+    <span class="hero-badge">基于当前工作区代码 · 2026-11-26</span>
   </div>
   <div class="stats">
     <div class="stat"><strong>7 层</strong><span>角色、前端、网关、编排、领域、依赖、横切保障</span></div>
     <div class="stat"><strong>9 个工作区</strong><span>助手、模板、版本、治理、成本、回放、拦截、记忆、知识</span></div>
-    <div class="stat"><strong>5 类动作</strong><span>回答 · 追问 · 检索 · 工具 · 产品文档；9 个去重工具 schema</span></div>
-    <div class="stat"><strong>18 类事件</strong><span>任务事件写入点；连接方式为 REST · SSE · WebSocket · iframe</span></div>
+    <div class="stat"><strong>4 类连接</strong><span>REST · SSE · WebSocket · iframe</span></div>
+    <div class="stat"><strong>3 条支链</strong><span>补丁写回 · 编辑器运行 · PSD 转 UI</span></div>
   </div>
 </header>
 <div class="legend">
-  <span class="legend-item"><i class="dot"></i>统一任务主链路</span><span class="legend-item"><i class="dot green"></i>按需领域能力 / 可恢复等待</span><span class="legend-item"><i class="dot amber"></i>外部依赖 / 条件生效</span><span class="legend-item"><i class="dot gray"></i>组件存在但未接入当前主链路</span>
+  <span class="legend-item"><i class="dot"></i>主链路</span><span class="legend-item"><i class="dot green"></i>按需领域能力</span><span class="legend-item"><i class="dot amber"></i>外部依赖 / 条件生效</span><span class="legend-item"><i class="dot gray"></i>组件存在但未接入当前主链路</span>
 </div>
-<div class="boundary" style="margin-top:0;background:var(--soft-blue);border-color:#bad1ee"><h3 style="color:var(--navy)">代码口径：双工作树开发态，不等于单一已部署链路</h3><p>UnifiedAgentRuntime、短确认接续与取消竞争语义来自 <code>.worktrees/agent-runtime</code>；五类 Prompt Injection 检测来自主工作区，尚未合入该工作树。当前 8080 进程运行主工作区 jar，不能据此宣称统一 Runtime 已部署。</p></div>
 <section>
   <div class="section-title"><h2>信息流架构 · 自上而下进入，沿原路流式返回</h2></div>
   <div class="arch">
     <div class="layer">
       <div class="layer-label"><span class="num">LAYER 01</span><strong>用户与宿主</strong><small>谁发起请求，代码最终写到哪里</small></div>
       <div class="layer-body"><div class="nodes">
-        <div class="node"><div class="node-title">作者 / 创作者 <span class="tag">主动发起</span></div><p>自然语言需求、澄清回答、产品文档确认 / 修订、图片、PSD 文件，以及采纳 / 回滚确认。</p></div>
+        <div class="node"><div class="node-title">作者 / 创作者 <span class="tag">主动发起</span></div><p>自然语言需求、澄清回答、图片、PSD 文件，以及采纳 / 回滚确认。</p></div>
         <div class="node green"><div class="node-title">易次元编辑器宿主</div><p>提供光标、选区、文档、工程符号；执行插入、替换、变量与 UI 注册。</p><code>editor-host · ws://127.0.0.1:7070/editor</code></div>
-        <div class="node purple"><div class="node-title">运营 / 研发</div><p>查看版本差异、任务事件回放、成本、拦截记录、记忆策略与知识治理。</p></div>
+        <div class="node purple"><div class="node-title">运营 / 研发</div><p>查看版本差异、执行回放、成本、拦截记录、记忆策略与知识治理。</p></div>
       </div></div>
     </div>
-    <div class="flow"><span>需求 · 选区 · 文件 · 任务动作 · 管理操作</span></div>
+    <div class="flow"><span>需求 · 选区 · 文件 · 管理操作</span></div>
     <div class="layer">
-      <div class="layer-label"><span class="num">LAYER 02</span><strong>前端工作台</strong><small>React 工程面板、任务卡与交互状态</small></div>
-      <div class="layer-body"><div class="layer-caption">入口：frontend/src/App.tsx（9 个工作区）；会话、任务卡与流式交互集中在 ChatWorkbench.tsx</div><div class="nodes cols-5">
-        <div class="node"><div class="node-title">助手与会话</div><p>会话列表、消息搜索、流式回答、澄清卡、知识检索状态、图片输入、代码块。</p><code>ChatWorkbench.tsx · AgentMessage.tsx</code></div>
-        <div class="node"><div class="node-title">任务卡与输入锁</div><p>从 AgentTaskView 派生等待原因、输入模式与可用动作；展示文档卡、权限卡、取消按钮，工具状态从 recentEvents 的 TOOL_CALL 派生。SUSPENDED 输入锁定且仅显示取消；resumeTask API 已定义但页面未调用。</p><code>agentTask.ts · ProductDocumentCard.tsx · api.ts</code></div>
-        <div class="node green"><div class="node-title">编辑器与 Diff</div><p>Monaco 编辑、分析 / 优化 / 纠错、补丁预览、采纳修改、脚本运行。</p><code>EditorPanel.tsx · DiffPreview.tsx</code></div>
+      <div class="layer-label"><span class="num">LAYER 02</span><strong>前端工作台</strong><small>React 工程面板与交互状态</small></div>
+      <div class="layer-body"><div class="layer-caption">入口：frontend/src/App.tsx；会话与流式交互集中在 ChatWorkbench.tsx</div><div class="nodes cols-5">
+        <div class="node"><div class="node-title">助手与会话</div><p>会话列表、消息搜索、流式回答、澄清卡、图片输入、代码块。</p><code>ChatWorkbench.tsx · AgentMessage.tsx</code></div>
+        <div class="node"><div class="node-title">编辑器与 Diff</div><p>Monaco 编辑、分析 / 优化 / 纠错、补丁预览、采纳修改。</p><code>EditorPanel.tsx · DiffPreview.tsx</code></div>
         <div class="node green"><div class="node-title">模板与版本</div><p>模板装配、个人模板、版本历史、相邻 diff、非破坏式回滚。</p><code>TemplateCard.tsx · VersionList.tsx</code></div>
-        <div class="node purple"><div class="node-title">运行保障面板</div><p>成本、任务事件回放、合规拦截、用户记忆与知识治理。</p><code>CostDashboard · TraceReplay · InterceptLog</code></div>
+        <div class="node purple"><div class="node-title">运行保障面板</div><p>成本、执行回放、合规拦截、用户记忆与治理。</p><code>CostDashboard · TraceReplay · InterceptLog</code></div>
         <div class="node amber"><div class="node-title">知识页内嵌 <span class="tag amber">iframe</span></div><p>直接内嵌 Wiki Agent 页面，不做代码级耦合。</p><code>App.tsx · VITE_WIKI_AGENT_URL</code></div>
       </div></div>
     </div>
     <div class="flow"><span>REST / SSE 请求 · 编辑器调用由后端经 WebSocket 转发</span></div>
     <div class="layer">
-      <div class="layer-label"><span class="num">LAYER 03</span><strong>接入网关</strong><small>统一协议、追踪上下文、任务动作与明确错误码</small></div>
+      <div class="layer-label"><span class="num">LAYER 03</span><strong>接入网关</strong><small>统一协议、追踪上下文与明确错误码</small></div>
       <div class="layer-body"><div class="nodes cols-4">
         <div class="node"><div class="node-title">TraceFilter</div><p>读取或生成 traceId，绑定 sessionId / MDC，写响应头并在请求结束清理。</p><code>observability/TraceFilter.java</code></div>
-        <div class="node"><div class="node-title">聊天入口</div><p><b>POST /api/chat</b>、<b>/api/chat/stream</b>；先过输入安全网关，再进入兼容层与 Runtime。</p><code>ChatController · SseStreams</code></div>
-        <div class="node green"><div class="node-title">任务动作入口</div><p>answer、document-confirmation、permission-confirmation、resume、cancel 与 GET /active；前四类续跑动作领取执行租约，cancel 与 active 不领取。同步与 SSE 使用同一任务结果。</p><code>AgentTaskController.java:69-175</code></div>
-        <div class="node green"><div class="node-title">领域与管理入口</div><p>编辑器动作、PSD、模板、记忆、知识治理、成本、Trace 回放、拦截查询、任务管理。</p><code>EditorActionController · PsdController · MemoryController · TraceController</code></div>
+        <div class="node"><div class="node-title">会话与聊天入口</div><p><b>POST /api/chat</b>、<b>/api/chat/stream</b>；先过输入安全网关，再进入编排。</p><code>SessionController · ChatController · SseStreams</code></div>
+        <div class="node green"><div class="node-title">编辑器与写入口</div><p>分析 / 优化 / 纠错、插入、运行、补丁采纳、快照提交与回滚。</p><code>EditorActionController · ApplyController · SnapshotController</code></div>
+        <div class="node green"><div class="node-title">领域与管理入口</div><p>PSD、模板、记忆、知识治理、成本、Trace 回放、拦截查询。</p><code>PsdController · MemoryController · TraceController</code></div>
       </div></div>
     </div>
-    <div class="flow"><span>安全文本 + traceId + sessionId → 统一 Runtime；写操作必须经过服务端确认门</span></div>
+    <div class="flow"><span>安全文本 + traceId + sessionId → 编排；危险写操作不直接写编辑器</span></div>
     <div class="layer">
-      <div class="layer-label"><span class="num">LAYER 04</span><strong>编排与模型</strong><small>唯一 Agent Loop；不是无限自治 ReAct</small></div>
+      <div class="layer-label"><span class="num">LAYER 04</span><strong>编排与模型</strong><small>当前是确定性对话编排，不是自动 ReAct 循环</small></div>
       <div class="layer-body"><div class="nodes cols-5">
-        <div class="node red"><div class="node-title">输入安全网关 <span class="tag red">双工作树有差异</span></div><p>主工作区：PromptInjectionDetector 覆盖 5 类规则，匹配前做 NFKC、去零宽字符与汉字间空白合并；agent-runtime 工作树：仍是单条 INJECTION 正则，尚无 PromptInjectionDetector。两边未命中后才做 PII 脱敏，降级保留明确标记。</p><code>主工作区 InputSafetyGateway · PromptInjectionDetector · PiiRedactionService<br>agent-runtime InputSafetyGateway（单正则）</code></div>
-        <div class="node"><div class="node-title">AssistantChatService <span class="tag">兼容层</span></div><p>只校验 trace / session、补建会话并 dispatch 到 Runtime；同步响应用 ChatResponseProjector，流式由 LegacyProjection 白名单转发 meta / knowledge / delta / clarify / document / permission / error，并把 done 投影为旧 ChatResponse。</p><code>orchestration/AssistantChatService.java:93-109,237-317</code></div>
-        <div class="node purple"><div class="node-title">UnifiedAgentRuntime <span class="tag">唯一循环</span></div><p>ASK → MEMORY_LOAD → MODEL_OUTPUT → 动作消费 → 检查点/等待/完成。新任务 start 对短确认从 Redis 接上一条助手消息末尾最多 2000 字符；ask_user 清空同批 pendingActions，回答后重新决策；取消与写认领由 fencing 约束。</p><code>agent/runtime/UnifiedAgentRuntime.java:118-149,403-487,522-529,694-714,1052-1084</code></div>
-        <div class="node"><div class="node-title">模型与动作解析</div><p>OpenAI 兼容 Function Calling；2 控制 + 1 知识 + 6 业务共 9 个去重 schema，tool_calls 解析为 5 类动作，支持协议纠错与真实 usage 采集。</p><code>AgentModelService · AgentActionParser · OpenAiCompatibleModelClient.java:296-341</code></div>
-        <div class="node green"><div class="node-title">选区动作编排</div><p>分析、优化、纠错以隔离任务运行，纯文本补全，不占聊天槽位、不提供工具。</p><code>EditorActionService · StartTask.isolated</code></div>
+        <div class="node red"><div class="node-title">输入安全网关</div><p>Prompt Injection 拦截；PII 脱敏后放行，失败时保留明确降级标记。</p><code>InputSafetyGateway · PiiRedactionService</code></div>
+        <div class="node"><div class="node-title">AssistantChatService <span class="tag">核心</span></div><p>ASK → CLARIFY → REQUIREMENT_ENRICHED → SCOPE_GUARD → MODEL_OUTPUT → CODE_BLOCK。</p><code>orchestration/AssistantChatService.java</code></div>
+        <div class="node"><div class="node-title">澄清与范围守卫</div><p>缺少关键信息则中断提问；可丰富需求；域外请求明确拒答。</p><code>ClarifyService · ScopeGuard</code></div>
+        <div class="node"><div class="node-title">OpenAI 兼容模型</div><p>同步 / SSE 补全，文本与视觉模型切换，采集 usage 与估算成本。</p><code>ModelClient · OpenAiCompatibleModelClient</code></div>
+        <div class="node green"><div class="node-title">选区动作编排</div><p>分析、优化、纠错复用工程上下文与模型能力，支持独立 SSE 输出。</p><code>EditorActionService.java</code></div>
       </div></div>
     </div>
-    <div class="flow"><span>装配四层记忆 / 工程上下文 / 当前文档 · 调用工具 · 生成回答或进入等待</span></div>
+    <div class="flow"><span>装配上下文 / 记忆 / Prompt · 调用领域服务 · 生成代码或澄清</span></div>
     <div class="layer">
-      <div class="layer-label"><span class="num">LAYER 05</span><strong>领域能力</strong><small>任务、文档、记忆与工具都有独立边界</small></div>
+      <div class="layer-label"><span class="num">LAYER 05</span><strong>领域能力</strong><small>每项能力有独立边界与真实实现</small></div>
       <div class="layer-body"><div class="nodes cols-4">
-        <div class="node purple"><div class="node-title">任务与状态机</div><p>PENDING / RUNNING / WAITING_CONFIRM / SUSPENDED / 终态；会话锁与唯一活跃任务约束。</p><code>AgentTaskStore · JdbcAgentTaskStore · TaskStateMachine</code></div>
-        <div class="node red"><div class="node-title">产品文档确认门</div><p>十章节校验、内容哈希递增版本、真实来源与假设；Agent 发起的写工具必须持有已确认版本。</p><code>ProductDocumentService</code></div>
-        <div class="node purple"><div class="node-title">检查点与交接</div><p>每步保存 RuntimeCheckpoint 与 Handoff；最终消息、检查点与 COMPLETED 同事务提交。</p><code>TaskCheckpointService · CheckpointStore · HandoffStore</code></div>
-        <div class="node green"><div class="node-title">四层记忆</div><p>MemoryFacade 依次加载短期轮次（Redis）、用户档案、交接清单、历史事件（Milvus + MySQL 元数据）；统一低信任边界与预算裁剪。</p><code>MemoryFacade.java:39-57 · MemoryAwarePromptAssembler</code></div>
-        <div class="node green"><div class="node-title">工具网关与工具集</div><p>Schema 校验、文档门、deny &gt; ask &gt; allow、超时与审计。6 个业务工具为 editor_read、apply_patch、runtime_run、psd_parse、psd_generate_ui、template_assemble；再加 knowledge_search 与 2 个控制工具后共 9 个，knowledge_search 的内置/网关 schema 合并覆盖。</p><code>ToolGateway.java:71-202 · OpenAiCompatibleModelClient.java:296-341</code></div>
-        <div class="node green"><div class="node-title">工程上下文</div><p>读取光标、选区、符号；按 scope 过滤，标注悬空引用；编辑器不可达时问答可降级。</p><code>ProjectContextService · WebSocketEditorBridge</code></div>
-        <div class="node green"><div class="node-title">补丁、快照与模板</div><p>权限确认、冲突检测、写入补偿与留痕；快照只增不改；模板注册 / 装配。</p><code>ApplyPatchTool · SnapshotService · TemplateAssembler</code></div>
-        <div class="node green"><div class="node-title">PSD 与脚本运行</div><p>完整图层解析、预览、切图、类型覆盖、生成 ac.* JavaScript 并注册 UI；LuaJ / GraalJS 真实运行。</p><code>PsdPipeline · PsdUiService · LuaRuntimeService · JsRuntimeService</code></div>
-        <div class="node amber"><div class="node-title">直接动作适配</div><p>页面明确提交的 PSD / 模板 / apply / 运行 / 编辑器动作转成统一任务与工具审计，使用隔离会话键。</p><code>DirectUserActionAdapter</code></div>
+        <div class="node green"><div class="node-title">工程上下文</div><p>读取光标、选区、符号；按 scope 过滤，标注悬空引用；编辑器不可达时聊天可降级。</p><code>ProjectContextService · WebSocketEditorBridge</code></div>
+        <div class="node green"><div class="node-title">用户记忆</div><p>开关与手动 CRUD；回答完成后异步提炼，后续请求按策略注入 Prompt。</p><code>UserMemoryService · MemoryExtractionWorker</code></div>
+        <div class="node green"><div class="node-title">工具与补丁</div><p>READ / WRITE / DANGER 权限语义；apply_patch 经确认、冲突检测、写入补偿和留痕。</p><code>ToolRegistry · ToolPolicy · ApplyPatchTool</code></div>
+        <div class="node green"><div class="node-title">快照与版本</div><p>快照只增不改；提交当前工程版本；回滚前再记录当前状态。</p><code>SnapshotService · PatchDiffer</code></div>
+        <div class="node amber"><div class="node-title">知识检索 <span class="tag amber">独立工具</span></div><p>knowledge_search 调 Wiki Agent 只读 REST；版本过滤、精确命中重排、失败降级。</p><code>KnowledgeToolProvider · RestKnowledgeClient</code></div>
+        <div class="node green"><div class="node-title">模板与脚本运行</div><p>模板注册 / 装配；LuaJ 与 GraalJS 真实运行，带执行预算和超时。</p><code>TemplateAssembler · LuaRuntimeService · JsRuntimeService</code></div>
+        <div class="node green"><div class="node-title">PSD 转 UI</div><p>解析完整图层、预览、切图、类型覆盖、生成 ac.* JavaScript 并注册 UI。</p><code>PsdPipeline · PsdPreviewService · PsdUiService</code></div>
+        <div class="node gray"><div class="node-title">长任务 Checkpoint <span class="tag gray">未接主链路</span></div><p>状态机、幂等步骤与管理查询已具备；当前生产聊天执行不会自动写检查点。</p><code>TaskStateMachine · CheckpointStore · TaskAdminController</code></div>
       </div></div>
     </div>
-    <div class="flow"><span>SQL · Redis · Milvus · HTTP · WebSocket · 临时文件与本地 spool</span></div>
+    <div class="flow"><span>SQL · Redis · HTTP · WebSocket · 临时文件与本地 spool</span></div>
     <div class="layer">
       <div class="layer-label"><span class="num">LAYER 06</span><strong>数据与外部依赖</strong><small>真实持久化与可替换外部服务</small></div>
       <div class="layer-body"><div class="nodes cols-5">
-        <div class="node amber"><div class="node-title">MySQL</div><p>会话、消息、Trace、任务、任务事件、产品文档、检查点、交接、审批、审计、快照、ApplyRecord。</p><code>Flyway V1–V20</code></div>
-        <div class="node amber"><div class="node-title">Redis</div><p>短期记忆轮次；只读工具结果缓存与命中统计（缓存尚未接入通用工具执行链）。</p><code>ShortTermTurnStore · ToolResultCache</code></div>
-        <div class="node amber"><div class="node-title">Milvus</div><p>历史事件向量检索，供跨会话经验注入 Prompt；失败只降级记忆，不阻断普通问答。</p><code>MilvusHistoricalEventStore</code></div>
-        <div class="node amber"><div class="node-title">模型服务</div><p>OpenAI 兼容 /chat/completions，支持文本 / 视觉与 Function Calling；默认 DashScope compatible-mode。</p></div>
-        <div class="node amber"><div class="node-title">Wiki Agent / 本地服务</div><p>只读知识检索与管理接口；editor-host、Presidio、PSD 临时文件 / 预览、Trace spool JSONL。</p></div>
+        <div class="node amber"><div class="node-title">MySQL</div><p>会话、消息、Trace、记忆任务、审批、审计、快照、ApplyRecord、Checkpoint。</p></div>
+        <div class="node amber"><div class="node-title">Redis</div><p>只读确定性工具结果缓存与命中 / 未命中统计。</p><code>ToolResultCache.java</code></div>
+        <div class="node amber"><div class="node-title">模型服务</div><p>OpenAI 兼容 /chat/completions；默认 DashScope compatible-mode。</p></div>
+        <div class="node amber"><div class="node-title">Wiki Agent</div><p>只读知识检索与管理接口；前端页面通过 iframe 独立复用。</p></div>
+        <div class="node amber"><div class="node-title">本地与可选服务</div><p>editor-host、Presidio、PSD 临时文件 / 预览、Trace spool JSONL。</p></div>
       </div></div>
     </div>
     <div class="flow"><span>全链路事件旁路汇入；模型 delta 与领域结果沿调用链返回</span></div>
     <div class="layer crosscut">
       <div class="layer-label"><span class="num">LAYER 07</span><strong>横切保障</strong><small>不侵入业务主线的观测、成本与合规</small></div>
       <div class="layer-body"><div class="nodes cols-4">
-        <div class="node purple"><div class="node-title">可观测性</div><p>TraceEvent 异步写 MySQL；任务事件独立入库；队列满 / 写库失败落 spool；支持会话回放与任务事件查询。</p><code>EventPublisher · AsyncEventWriter · TraceQueryService</code></div>
+        <div class="node purple"><div class="node-title">可观测性</div><p>统一 TraceEvent；有界队列 + 单线程异步写 MySQL；队列满 / 写库失败落 spool；支持会话回放。</p><code>EventPublisher · AsyncEventWriter · TraceQueryService</code></div>
         <div class="node purple"><div class="node-title">真实成本指标</div><p>从模型 usage 采集 Token，按配置单价估算；看板聚合 P95、会话步数、缓存与成本。</p><code>CostMetricsService.java</code></div>
-        <div class="node red"><div class="node-title">权限、审批与审计</div><p>deny &gt; ask &gt; allow；DANGER 二次审批；写工具文档门、冲突状态码与审计持久化。</p><code>ToolPolicy · ApprovalService · AuditLogger · ComplianceIntercept</code></div>
-        <div class="node purple"><div class="node-title">执行租约、取消与失败语义</div><p>execution_owner / lease / version 做 fencing；模型在途时取消可先返回，后续 fencing 阻止尚未执行的预生成写动作，取消导致的冲突投影为 CANCELLED。已认领/开始执行的写工具仍可能产生副作用，agent_write_step 可保留 STARTED 表示完成状态未知；不保存最终回答或自动重放。权威写入失败显式抛 TASK_PERSISTENCE_FAILED。</p><code>AgentExecutionStore · TaskCheckpointService.java:53-115 · UnifiedAgentRuntime.java:376-400,522-529</code></div>
-        <div class="node gray"><div class="node-title">尚未接入主链路的组件 <span class="tag gray">边界提示</span></div><p>OutputSafetyGateway、ContextCompressor、BudgetGuard 已有实现，但 UnifiedAgentRuntime 当前未调用。</p></div>
+        <div class="node red"><div class="node-title">权限、审批与审计</div><p>deny &gt; ask &gt; allow；DANGER 二次审批；写操作确认、冲突状态码和审计持久化。</p><code>ApprovalService · AuditLogger · ComplianceIntercept</code></div>
+        <div class="node gray"><div class="node-title">尚未接入主链路的组件 <span class="tag gray">边界提示</span></div><p>OutputSafetyGateway、ContextCompressor、BudgetGuard 已有实现，但当前 AssistantChatService 未调用。</p></div>
       </div></div>
     </div>
-    <div class="return-flow"><strong>返回路径：</strong>聊天兼容流由 LegacyProjection 只转发 meta / knowledge / delta / clarify / document / permission / error，done 投影为旧 ChatResponse；澄清额外发送问题 delta，meta 仅含 taskId + turnId + sessionId。任务动作流直接使用 Runtime 事件，可携带 task / scope / model，done 是含 taskView 的 TaskResult。后端没有 emit("tool")，前端虽保留 tool 解析器，实际工具状态从 task.recentEvents 的 TOOL_CALL 派生。<br><strong>代码写回：</strong>ToolGateway → 领域服务 → WebSocketEditorBridge → 编辑器。助手消息、检查点、交接与任务终态在完成事务中一起落库，记忆与历史事件另行走异步抽取。</div>
-    <div class="return-flow"><strong>18 类任务事件写入点：</strong>ASK、MEMORY_LOAD、MEMORY_DEGRADED、MEMORY_WRITE、CLARIFY、KNOWLEDGE_SEARCH、REQUIREMENT_ENRICHED、DOCUMENT、DOCUMENT_CONFIRMED、PERMISSION_CONFIRMED、TOOL_CALL、SUSPEND、RESUME、MODEL_OUTPUT、COMPLETE、ERROR、FAIL、CANCEL。任务事件与 SSE 事件名不能混用。</div>
+    <div class="return-flow"><strong>返回路径：</strong>模型增量 → OpenAiCompatibleModelClient → AssistantChatService → SseSender → 前端 parseSseStream；代码写回 → ApplyPatchTool / PsdUiService → WebSocketEditorBridge → 编辑器。完整回答、Trace、记忆任务与快照分别按各自边界落库。</div>
   </div>
 </section>
 <section>
   <div class="section-title"><h2>用大白话走一遍</h2></div>
   <div class="cards">
-    <article class="talk"><h3><span class="step-no">01</span>“帮我把这段逻辑优化一下”</h3><p>前端建立或复用会话，把需求、scope 和可选图片发给 <code>/api/chat/stream</code>。后端先做输入安全检查，再创建统一任务；模型通过 Function Calling 选择读工程、检索知识或直接回答。</p></article>
-    <article class="talk"><h3><span class="step-no">02</span>“回答时怎样知道我的工程和偏好？”</h3><p>每轮循环重新装配四层记忆与工程上下文：MemoryFacade 依次读取 Redis 最近轮次、MySQL 用户档案、当前任务交接清单、Milvus 历史事件与 MySQL 元数据；工程选区由 WebSocket 实时读取。编辑器不可达时普通问答仍可继续。</p></article>
-    <article class="talk"><h3><span class="step-no">03</span>“生成的代码不会直接乱改工程吧？”</h3><p>Agent 发起的写工具必须持有用户已确认的产品文档版本；页面直接提交的动作继续走原有 confirmed 语义。工具还要通过权限决策，写入前后都有检查点与幂等占用，超时则挂起且禁止自动重试。</p></article>
-    <article class="talk"><h3><span class="step-no">04</span>“出了问题怎样复盘？”</h3><p>关键阶段写 <code>agent_task_event</code>，并携带 taskId / stepId / traceId / turnId；模型 Token 和成本来自真实 usage。刷新可从 active 视图恢复 active 任务、文档和权限状态，不依赖本地缓存；但本地结构化澄清卡不会重建，SUSPENDED 也没有页面恢复按钮。</p></article>
+    <article class="talk"><h3><span class="step-no">01</span>“帮我把这段逻辑优化一下”</h3><p>前端先建立或复用会话，再把需求、scope 和可选图片发给 <code>/api/chat/stream</code>。后端先做输入安全检查，再判断是否需要澄清、是否属于编程助手范围。</p></article>
+    <article class="talk"><h3><span class="step-no">02</span>“回答时怎样知道我的工程？”</h3><p>编排层通过真实 WebSocket 读取选区、光标和工程符号，并按用户记忆策略补充偏好。编辑器暂时不可达时，聊天仍可进行，只是不注入工程上下文。</p></article>
+    <article class="talk"><h3><span class="step-no">03</span>“生成的代码不会直接乱改工程吧？”</h3><p>聊天只返回代码块。用户进入 Diff 预览并确认后，<code>/assistant/apply</code> 才执行权限判断、冲突检测、写入、变量注册、快照与 ApplyRecord；中途失败会补偿已写入内容。</p></article>
+    <article class="talk"><h3><span class="step-no">04</span>“出了问题怎样复盘？”</h3><p>每个关键阶段生成 TraceEvent，并携带 traceId / sessionId / turnId。模型 Token 和成本来自真实 usage；事件异步落库，压力或数据库异常时写本地 spool，不阻塞用户回答。</p></article>
   </div>
-  <div class="section-title"><h2>AgentLoop 如何退出</h2></div>
-  <div class="cards">
-    <article class="talk"><h3><span class="step-no">✓</span>正常完成</h3><p>本轮没有 <code>tool_calls</code>，且 <code>content</code> 是文本 → 解析为 <code>FINAL_RESPONSE</code> → <code>completeFinal</code> 原子提交 → <code>COMPLETED</code>。这是唯一算“完成”的出口。</p></article>
-    <article class="talk"><h3><span class="step-no">?</span>等待用户</h3><p><code>ask_user</code>、<code>present_product_document</code>、权限 <code>ASK</code> 都会退出循环，进入 <code>WAITING_CONFIRM</code>；ask_user 还会清空同批 pendingActions，回答后重新请求模型决策，避免执行过期的预生成写入或最终回答。</p></article>
-    <article class="talk"><h3><span class="step-no">Ⅱ</span>挂起</h3><p>模型不可用、工具超时、发送失败/客户端断开、12 轮上限、协议连续非法 2 次、恢复时记忆降级 → <code>SUSPENDED</code>；保留检查点，禁止自动重放副作用。UnifiedAgentRuntime 没有 CLIENT_DISCONNECTED 错误码，断连由挂起原因与 SUSPEND 事件表达。</p></article>
-    <article class="talk"><h3><span class="step-no">!</span>失败与取消</h3><p>权威持久化失败 → <code>FAILED + TASK_PERSISTENCE_FAILED</code>；取消先提交时，后续 fencing 阻止尚未执行的预生成写动作并投影为 <code>CANCELLED</code>。其他租约失效仍抛 fencing 异常；已认领/开始执行的写工具可能已产生副作用，不能宣称取消等于全部回滚。</p></article>
-  </div>
-  <div class="boundary" style="margin-top:16px"><h3>“没有工具调用”不等于完成</h3><p>完成必须同时满足：本轮没有 <code>tool_calls</code>，且返回了可解析的文本 <code>content</code>。空响应或非法结构会走协议纠错，最多 2 次后挂起；<code>final_response</code> 工具已移除，模型直接返回文本即可结束。</p></div>
-  <div class="boundary"><h3>边界提示：三类不能混为一谈的能力</h3>
-    <p><strong>1. 文档确认门：</strong>只约束 Agent 发起的 WRITE / DANGER 工具；页面直接动作通过 <code>directUserAction=true</code> 保留旧确认语义，不是绕过权限。</p>
-    <p><strong>2. 降级边界：</strong>Redis 短期轮次、Milvus / 历史事件抽取诊断可以降级；HANDOFF / CHECKPOINT 降级时 <code>recoveryAllowed=false</code>，禁止恢复与副作用工具。权威任务写入失败必须显式失败。</p>
-    <p><strong>3. 组件存在 ≠ 主链生效：</strong>OutputSafetyGateway、ContextCompressor、BudgetGuard 已有实现，但当前 Runtime 未调用；ToolResultCache 只在成本看板读取统计，尚未接入通用工具执行链。</p>
-  </div>
+  <div class="boundary"><h3>边界提示：知识工具 ≠ 当前聊天自动检索</h3><p><code>KnowledgeToolProvider</code> 已注册只读工具并提供 function-calling schema，但当前 <code>AssistantChatService</code> 没有自动模型工具循环，也没有在主聊天 Prompt 中直接调用知识检索。知识工作区 iframe、知识工具与聊天主链路应分开理解。</p></div>
 </section>
-<div class="code-index"><strong>核心代码索引：</strong><code>backend/.../agent/runtime/UnifiedAgentRuntime.java</code> · <code>backend/.../agent/runtime/AgentModelService.java</code> · <code>backend/.../agent/tool/ToolGateway.java</code> · <code>backend/.../agent/task/ProductDocumentService.java</code> · <code>backend/.../agent/runtime/TaskCheckpointService.java</code> · <code>backend/.../memory/MemoryAwarePromptAssembler.java</code> · <code>backend/.../gateway/AgentTaskController.java</code> · <code>frontend/src/features/chat/ChatWorkbench.tsx</code> · <code>frontend/src/features/chat/agentTask.ts</code></div>
-<footer>次元助手 ugc-coding-agent · 双工作树开发态 · 2026-12-01 · 实线表示当前可用链路，虚线 / 灰色表示组件预留或未接入；主工作区安全增强与 agent-runtime 尚待合并</footer>
+<div class="code-index"><strong>核心代码索引：</strong><code>frontend/src/App.tsx</code> · <code>frontend/src/features/chat/ChatWorkbench.tsx</code> · <code>backend/.../gateway/ChatController.java</code> · <code>backend/.../orchestration/AssistantChatService.java</code> · <code>backend/.../apply/ApplyPatchTool.java</code> · <code>backend/.../context/ws/WebSocketEditorBridge.java</code> · <code>backend/.../observability/AsyncEventWriter.java</code></div>
+<footer>次元助手 ugc-coding-agent · 分层架构与信息流 · 实线表示当前可用链路，虚线 / 灰色表示组件预留或未接入</footer>
 </main>
 </body>
 </html>

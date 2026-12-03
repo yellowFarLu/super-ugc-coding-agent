@@ -5,6 +5,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
+import com.dimension.codeassistant.orchestration.ChatRequestException;
 import com.dimension.codeassistant.orchestration.ModelUnavailableException;
 import com.dimension.codeassistant.observability.TraceContext;
 import jakarta.annotation.PreDestroy;
@@ -42,6 +43,8 @@ public class SseStreams {
             try {
                 work.accept(sender);
             } catch (ModelUnavailableException ex) {
+                sender.send("error", Map.of("code", ex.errorCode(), "message", message(ex)));
+            } catch (ChatRequestException ex) {
                 sender.send("error", Map.of("code", ex.errorCode(), "message", message(ex)));
             } catch (Exception ex) {
                 log.error("SSE 流处理失败", ex);

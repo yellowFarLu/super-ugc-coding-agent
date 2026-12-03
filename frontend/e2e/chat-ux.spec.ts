@@ -21,6 +21,9 @@ async function openChat(page: Page) {
   await page.goto("/?tab=chat");
   await expect(page.getByTestId("chat-workbench")).toBeVisible();
   await expect(page.getByTestId("editor-panel")).toBeVisible();
+  // 共享测试库里上一条用例可能留下消息或挂起任务：每个用例显式新建会话，保证用例间隔离。
+  await page.getByTestId("agent-new-chat").click();
+  await expect(page.getByTestId("agent-notice")).toContainText("已新建会话");
 }
 
 async function readEditor(page: Page): Promise<string> {

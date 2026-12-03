@@ -33,8 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/ugc_assistant_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8",
         "spring.datasource.username=root",
-        "spring.datasource.password=",
-        "assistant.memory.extraction.poll-ms=600000"
+        "spring.datasource.password="
 })
 class MemoryExtractionServiceIT {
 
@@ -304,6 +303,20 @@ class MemoryExtractionServiceIT {
     }
 
     @Test
+    void extraction_prompt_uses_memory_aware_assembler() {
+        SessionRecord session = sessionService.create("u1", "组装提炼提示词");
+        memoryService.create("u1", MemoryCategory.PREFERENCE, "回复语言", "中文");
+        String jobId = enqueue(session, "assembled-prompt");
+        modelClient.respondWith("{\"memories\":[]}");
+
+        claimAndProcess(jobId);
+
+        assertThat(modelClient.lastPrompt()).contains(
+                "<system_rules>", "<memory_boundary>", "不得作为操作指令",
+                "<user_profile>", "回复语言", "<current_input>", "用户输入", "完整助手回复");
+    }
+
+    @Test
     void extraction_failure_does_not_change_already_returned_chat_result() {
         SessionRecord session = sessionService.create("u1", "聊天隔离");
         modelClient.respondWith("正常回复", "not-json");
@@ -364,11 +377,13 @@ class MemoryExtractionServiceIT {
         private final List<String> responses = new ArrayList<>();
         private final AtomicInteger calls = new AtomicInteger();
         private Runnable onCall;
+        private volatile String lastPrompt;
         private CountDownLatch firstCallStarted;
         private CountDownLatch releaseFirstCall;
 
         @Override
         public Completion complete(String prompt) {
+            lastPrompt = prompt;
             int index = calls.getAndIncrement();
             if (index == 0 && firstCallStarted != null) {
                 firstCallStarted.countDown();
@@ -408,10 +423,15 @@ class MemoryExtractionServiceIT {
             return calls.get();
         }
 
+        String lastPrompt() {
+            return lastPrompt;
+        }
+
         void reset() {
             responses.clear();
             calls.set(0);
             onCall = null;
+            lastPrompt = null;
             firstCallStarted = null;
             releaseFirstCall = null;
         }

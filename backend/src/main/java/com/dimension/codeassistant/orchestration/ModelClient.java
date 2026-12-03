@@ -1,6 +1,10 @@
 package com.dimension.codeassistant.orchestration;
 
+import com.dimension.codeassistant.agent.model.AgentAction;
+import com.dimension.codeassistant.agent.model.AgentModelRequest;
+import com.dimension.codeassistant.agent.model.AgentModelResponse;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * 真实模型调用抽象。实现必须调用真实 LLM 端点，不得返回桩数据。
@@ -12,6 +16,13 @@ public interface ModelClient {
     /** 带图片的补全；imageDataUrl 为 data: URL（base64），无图传 null。默认实现忽略图片。 */
     default Completion complete(String prompt, String imageDataUrl) {
         return complete(prompt);
+    }
+
+    default AgentModelResponse completeActions(AgentModelRequest request) {
+        Completion completion = complete(request.prompt(), request.imageDataUrl());
+        AgentAction action = new AgentAction(AgentAction.Type.FINAL_RESPONSE,
+                null, null, completion.content());
+        return new AgentModelResponse(List.of(action), completion.usage());
     }
 
     /**

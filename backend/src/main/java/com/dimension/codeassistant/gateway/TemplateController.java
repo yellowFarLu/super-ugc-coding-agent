@@ -4,19 +4,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.dimension.codeassistant.apply.ConfirmationRequiredException;
-import com.dimension.codeassistant.apply.ConflictException;
-import com.dimension.codeassistant.apply.PermissionDeniedException;
+import com.dimension.codeassistant.agent.runtime.DirectUserActionAdapter;
+import com.dimension.codeassistant.agent.runtime.StartTask;
+import com.dimension.codeassistant.agent.tool.TemplateAgentTool;
+import com.dimension.codeassistant.agent.tool.ToolCommand;
+import com.dimension.codeassistant.agent.tool.ToolGateway;
+import com.dimension.codeassistant.agent.tool.ToolResult;
 import com.dimension.codeassistant.template.AssembleRequest;
 import com.dimension.codeassistant.template.AssembleResult;
 import com.dimension.codeassistant.template.PersonalTemplate;
 import com.dimension.codeassistant.template.PersonalTemplateService;
-import com.dimension.codeassistant.template.TemplateAssembler;
 import com.dimension.codeassistant.template.TemplateDefinition;
-import com.dimension.codeassistant.template.TemplateParamException;
 import com.dimension.codeassistant.template.TemplateParamSchema;
 import com.dimension.codeassistant.template.TemplateRegistry;
 import com.dimension.codeassistant.template.VariableDeclaration;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,14 +40,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class TemplateController {
 
     private final TemplateRegistry registry;
-    private final TemplateAssembler assembler;
     private final PersonalTemplateService personalTemplateService;
+    private final DirectUserActionAdapter adapter;
+    private final ObjectMapper objectMapper;
 
-    public TemplateController(TemplateRegistry registry, TemplateAssembler assembler,
-                              PersonalTemplateService personalTemplateService) {
+    public TemplateController(TemplateRegistry registry, PersonalTemplateService personalTemplateService,
+                              DirectUserActionAdapter adapter, ObjectMapper objectMapper) {
         this.registry = registry;
-        this.assembler = assembler;
         this.personalTemplateService = personalTemplateService;
+        this.adapter = adapter;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -101,31 +107,60 @@ public class TemplateController {
     }
 
     @PostMapping("/assemble")
-    public ResponseEntity<?> assemble(@RequestBody AssembleRequest request) {
+    public ResponseEntity<?> assemble(@RequestBody AssembleRequest request) throws JsonProcessingException {
         if (request == null || isBlank(request.templateId()) || isBlank(request.userId())
                 || isBlank(request.sessionId()) || isBlank(request.turnId())) {
             return ResponseEntity.badRequest().body(Map.of("error", "INVALID_REQUEST"));
         }
+        ObjectNode arguments = objectMapper.createObjectNode();
+        arguments.put("templateId", request.templateId());
+        arguments.set("params", objectMapper.valueToTree(request.params() == null ? Map.of() : request.params()));
+        arguments.put("confirmed", request.confirmed());
+        DirectUserActionAdapter.DirectActionResult action;
         try {
-            return ResponseEntity.ok(assembler.assemble(request));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("error", "TEMPLATE_NOT_FOUND", "reason", ex.getMessage()));
-        } catch (TemplateParamException ex) {
-            return ResponseEntity.badRequest().body(Map.of(
-                    "error", "TEMPLATE_PARAMS_REJECTED",
-                    "missing", ex.missing(),
-                    "invalid", ex.invalid()));
-        } catch (PermissionDeniedException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("error", "PERMISSION_DENIED", "reason", ex.getMessage()));
-        } catch (ConfirmationRequiredException ex) {
+            action = adapter.executeWithResult(
+                    new StartTask(request.sessionId(), TemplateAgentTool.NAME, "直接提交 template_assemble",
+                            null, null, null, null, request.userId()),
+                    new ToolCommand(null, request.turnId(), arguments),
+                    (event, payload) -> true);
+        } catch (DirectUserActionAdapter.DirectActionInProgressException ex) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("error", "CONFIRMATION_REQUIRED", "reason", ex.getMessage()));
-        } catch (ConflictException ex) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("error", "CONFLICT", "conflicts", ex.report().messages()));
+                    .body(Map.of("error", DirectUserActionAdapter.DirectActionInProgressException.CODE,
+                            "message", text(ex.getMessage())));
         }
+        ToolResult tool = action.toolResult();
+        if (tool.status() == ToolResult.Status.OK) {
+            return ResponseEntity.ok(objectMapper.treeToValue(tool.structuredData(), AssembleResult.class));
+        }
+        return switch (tool.errorCode() == null ? "" : tool.errorCode()) {
+            case "TEMPLATE_NOT_FOUND" -> ResponseEntity.badRequest()
+                    .body(Map.of("error", "TEMPLATE_NOT_FOUND", "reason", text(tool.content())));
+            case "TEMPLATE_PARAMS_REJECTED" -> ResponseEntity.badRequest().body(Map.of(
+                    "error", "TEMPLATE_PARAMS_REJECTED",
+                    "missing", values(tool, "missing"),
+                    "invalid", values(tool, "invalid")));
+            case ToolGateway.PERMISSION_DENIED -> ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "PERMISSION_DENIED", "reason", text(tool.content())));
+            case ToolGateway.CONFIRMATION_REQUIRED -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "CONFIRMATION_REQUIRED", "reason", text(tool.content())));
+            case "CONFLICT" -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "CONFLICT", "conflicts", values(tool, "conflicts")));
+            default -> ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", tool.errorCode() == null ? "TEMPLATE_ASSEMBLE_FAILED" : tool.errorCode(),
+                            "reason", text(tool.content())));
+        };
+    }
+
+    private List<String> values(ToolResult tool, String field) {
+        if (tool.structuredData() == null || !tool.structuredData().has(field)) {
+            return List.of();
+        }
+        return objectMapper.convertValue(tool.structuredData().path(field),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
     }
 
     private boolean isBlank(String value) {

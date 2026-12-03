@@ -38,4 +38,20 @@ class TaskStateMachineTest {
         assertThat(TaskStateMachine.isTerminal(TaskState.CANCELLED)).isTrue();
         assertThat(TaskStateMachine.allowedEvents(TaskState.COMPLETED)).isEmpty();
     }
+
+    @Test
+    void repeated_confirm_and_terminal_resume_are_rejected() {
+        TaskState running = TaskStateMachine.transition(
+                TaskStateMachine.transition(TaskState.RUNNING, TaskEvent.CLARIFY), TaskEvent.CONFIRM);
+
+        assertThat(running).isEqualTo(TaskState.RUNNING);
+        assertThatThrownBy(() -> TaskStateMachine.transition(running, TaskEvent.CONFIRM))
+                .isInstanceOf(IllegalStateTransitionException.class);
+        assertThatThrownBy(() -> TaskStateMachine.transition(TaskState.COMPLETED, TaskEvent.RESUME))
+                .isInstanceOf(IllegalStateTransitionException.class);
+        assertThatThrownBy(() -> TaskStateMachine.transition(TaskState.FAILED, TaskEvent.RESUME))
+                .isInstanceOf(IllegalStateTransitionException.class);
+        assertThatThrownBy(() -> TaskStateMachine.transition(TaskState.CANCELLED, TaskEvent.RESUME))
+                .isInstanceOf(IllegalStateTransitionException.class);
+    }
 }

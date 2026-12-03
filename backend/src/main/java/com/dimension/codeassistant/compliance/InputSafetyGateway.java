@@ -33,8 +33,8 @@ public class InputSafetyGateway {
             rules.add(INJECTION_RULE);
             rules.addAll(matched);
             SafetyDecision decision = new SafetyDecision(
-                    SafetyDecision.Action.BLOCK, rules, digest, safeText, false);
-            interceptRepository.save("INPUT", decision, String.join(",", rules), sessionId, userId, safeText);
+                    SafetyDecision.Action.BLOCK, List.of("PROMPT_INJECTION"), digest, safeText, false);
+            interceptRepository.save("INPUT", decision, "PROMPT_INJECTION", sessionId, userId, safeText);
             return decision;
         }
         return piiRedactionService.handle("INPUT", sessionId, userId, safeText, digest);

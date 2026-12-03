@@ -105,6 +105,26 @@ start_bg() {
 }
 
 # ------------------------------------------------------------
+# 0. 真实持久化依赖（MySQL + Redis）
+#    与 wiki-Agent 一致：先拉起本地中间件；起不来就显式失败，绝不以降级模式启动。
+# ------------------------------------------------------------
+echo ""
+echo "==> 检查持久化依赖 (MySQL/Redis) ..."
+if is_running 3306 && is_running 6379; then
+  echo "  ⏭️  MySQL/Redis 已在运行"
+else
+  echo "  启动本地 MySQL/Redis ..."
+  if ! bash "$ROOT/deploy/local-stack.sh" start; then
+    echo "  ❌ MySQL/Redis 启动失败；持久化不允许降级，终止启动"
+    exit 1
+  fi
+  if ! is_running 3306 || ! is_running 6379; then
+    echo "  ❌ MySQL/Redis 未就绪；持久化不允许降级，终止启动"
+    exit 1
+  fi
+fi
+
+# ------------------------------------------------------------
 # 1. editor-host (port 7171)
 # ------------------------------------------------------------
 echo ""

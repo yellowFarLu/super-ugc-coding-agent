@@ -43,9 +43,29 @@ management:
 
 assistant:
   project-id: ${ASSISTANT_PROJECT_ID:default-project}
+  agent:
+    max-model-turns: ${AGENT_MAX_MODEL_TURNS:12}
+    execution-lease-seconds: ${AGENT_EXECUTION_LEASE_SECONDS:60}
   editor:
     ws-url: ${EDITOR_WS_URL:ws://127.0.0.1:7070/editor}
     project-dir: ${EDITOR_PROJECT_DIR:/tmp/ugc-live-project}
+  memory:
+    short-term:
+      ttl-seconds: 86400
+      max-turns: 20
+    history:
+      extraction:
+        poll-ms: ${HISTORICAL_EVENT_EXTRACTION_POLL_MS:1000}
+      milvus:
+        uri: ${MILVUS_URI:http://127.0.0.1:19530}
+        database: ${MILVUS_DATABASE:default}
+        collection: ugc_agent_history
+      embedding:
+        base-url: ${EMBEDDING_BASE_URL:}
+        api-key: ${EMBEDDING_API_KEY:}
+        model: ${EMBEDDING_MODEL:text-embedding-v4}
+        dimension: ${EMBEDDING_DIMENSION:1024}
+        timeout-seconds: ${EMBEDDING_TIMEOUT_SECONDS:5}
   knowledge:
     base-url: ${KNOWLEDGE_BASE_URL:}
     token: ${KNOWLEDGE_TOKEN:}

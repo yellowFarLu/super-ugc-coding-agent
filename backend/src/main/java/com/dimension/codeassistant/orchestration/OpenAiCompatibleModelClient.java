@@ -1,5 +1,9 @@
 package com.dimension.codeassistant.orchestration;
 
+import com.dimension.codeassistant.agent.model.AgentActionParser;
+import com.dimension.codeassistant.agent.model.AgentModelRequest;
+import com.dimension.codeassistant.agent.model.AgentModelResponse;
+import com.dimension.codeassistant.agent.tool.ToolSchema;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -9,6 +13,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -29,6 +36,7 @@ import org.springframework.stereotype.Component;
 public class OpenAiCompatibleModelClient implements ModelClient {
 
     private final ObjectMapper objectMapper;
+    private final AgentActionParser actionParser;
     private final HttpClient httpClient;
     private final String baseUrl;
     private final String model;
@@ -52,6 +60,7 @@ public class OpenAiCompatibleModelClient implements ModelClient {
             @Value("${assistant.model.pricing.vision.input-yuan-per-million:3}") BigDecimal visionInputPrice,
             @Value("${assistant.model.pricing.vision.output-yuan-per-million:30}") BigDecimal visionOutputPrice) {
         this.objectMapper = objectMapper;
+        this.actionParser = new AgentActionParser(objectMapper);
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.model = model;
         this.visionModel = visionModel;
@@ -97,6 +106,38 @@ public class OpenAiCompatibleModelClient implements ModelClient {
             throw new ModelUnavailableException("MODEL_INTERRUPTED", "model call interrupted", ex);
         } catch (Exception ex) {
             throw new ModelUnavailableException("MODEL_CALL_FAILED", "model call failed", ex);
+        }
+    }
+
+    @Override
+    public AgentModelResponse completeActions(AgentModelRequest request) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new ModelUnavailableException("MODEL_NOT_CONFIGURED", "model api key is not configured", null);
+        }
+        boolean hasImage = request.imageDataUrl() != null && !request.imageDataUrl().isBlank();
+        String useModel = hasImage ? visionModel : model;
+        try {
+            HttpRequest httpRequest = buildRequest(request.prompt(), request.imageDataUrl(), false,
+                    actionTools(request.tools()));
+            HttpResponse<String> response = httpClient.send(httpRequest,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new ModelUnavailableException("MODEL_HTTP_" + response.statusCode(),
+                        "model endpoint returned " + response.statusCode()
+                                + (hasImage ? " (vision model: " + useModel + ")" : ""), null);
+            }
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode message = root.path("choices").path(0).path("message");
+            return new AgentModelResponse(actionParser.parse(message, request.tools()), readUsage(root, hasImage));
+        } catch (ModelUnavailableException ex) {
+            throw ex;
+        } catch (AgentActionParser.ParseException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ModelUnavailableException("MODEL_INTERRUPTED", "model call interrupted", ex);
+        } catch (Exception ex) {
+            throw new ModelUnavailableException("MODEL_CALL_FAILED", "model action call failed", ex);
         }
     }
 
@@ -209,6 +250,11 @@ public class OpenAiCompatibleModelClient implements ModelClient {
     }
 
     private HttpRequest buildRequest(String prompt, String imageDataUrl, boolean stream) throws Exception {
+        return buildRequest(prompt, imageDataUrl, stream, null);
+    }
+
+    private HttpRequest buildRequest(String prompt, String imageDataUrl, boolean stream,
+                                     List<ToolSchema> tools) throws Exception {
         boolean hasImage = imageDataUrl != null && !imageDataUrl.isBlank();
         ObjectNode root = objectMapper.createObjectNode();
         root.put("model", hasImage ? visionModel : model);
@@ -228,6 +274,16 @@ public class OpenAiCompatibleModelClient implements ModelClient {
         } else {
             userMessage.put("content", prompt);
         }
+        if (tools != null) {
+            ArrayNode toolNodes = root.putArray("tools");
+            for (ToolSchema tool : tools) {
+                ObjectNode function = toolNodes.addObject().put("type", "function").putObject("function");
+                function.put("name", tool.name());
+                function.put("description", tool.description());
+                function.set("parameters", tool.inputSchema());
+            }
+            root.put("tool_choice", "auto");
+        }
         return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
@@ -235,5 +291,53 @@ public class OpenAiCompatibleModelClient implements ModelClient {
                 .header("Authorization", "Bearer " + apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(root), StandardCharsets.UTF_8))
                 .build();
+    }
+
+    private List<ToolSchema> actionTools(List<ToolSchema> gatewayTools) {
+        Map<String, ToolSchema> merged = new LinkedHashMap<>();
+        for (ToolSchema tool : controlTools()) {
+            merged.put(tool.name(), tool);
+        }
+        if (gatewayTools != null) {
+            for (ToolSchema tool : gatewayTools) {
+                if (merged.containsKey(tool.name()) && !"knowledge_search".equals(tool.name())) {
+                    continue;
+                }
+                merged.put(tool.name(), tool);
+            }
+        }
+        return List.copyOf(merged.values());
+    }
+
+    private List<ToolSchema> controlTools() {
+        ObjectNode askUser = objectMapper.createObjectNode()
+                .put("type", "object")
+                .put("additionalProperties", false);
+        askUser.putObject("properties").putObject("question").put("type", "string");
+        askUser.putArray("required").add("question");
+
+        ObjectNode knowledgeSearch = objectMapper.createObjectNode()
+                .put("type", "object")
+                .put("additionalProperties", false);
+        ObjectNode knowledgeProperties = knowledgeSearch.putObject("properties");
+        knowledgeProperties.putObject("query").put("type", "string");
+        knowledgeProperties.putObject("version").put("type", "string");
+        knowledgeProperties.putObject("domain").put("type", "string");
+        knowledgeProperties.putObject("topK").put("type", "integer");
+        knowledgeSearch.putArray("required").add("query").add("version");
+
+        ObjectNode presentDocument = objectMapper.createObjectNode()
+                .put("type", "object")
+                .put("additionalProperties", false);
+        ObjectNode documentProperties = presentDocument.putObject("properties");
+        documentProperties.putObject("markdown").put("type", "string");
+        documentProperties.putObject("sources").put("type", "array").putObject("items").put("type", "object");
+        documentProperties.putObject("assumptions").put("type", "array").putObject("items").put("type", "string");
+        presentDocument.putArray("required").add("markdown");
+
+        return List.of(
+                new ToolSchema("ask_user", "向用户提出完成当前任务所必需的澄清问题", askUser),
+                new ToolSchema("knowledge_search", "检索次元平台知识库，返回片段与来源", knowledgeSearch),
+                new ToolSchema("present_product_document", "向用户展示需求产品文档并等待确认", presentDocument));
     }
 }

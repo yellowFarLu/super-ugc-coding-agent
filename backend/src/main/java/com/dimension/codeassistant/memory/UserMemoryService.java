@@ -86,32 +86,44 @@ public class UserMemoryService {
                 log.warn("user memory prompt skipped: session not found");
                 return "";
             }
-            String userId = session.get().userId();
-            if (!settingsRepository.isAutoEnabled(userId)) {
-                return "";
-            }
-            List<UserMemory> memories = memoryRepository.listForPrompt(userId, PROMPT_ITEM_LIMIT);
-            if (memories.isEmpty()) {
-                return "";
-            }
-            StringBuilder fragment = new StringBuilder("""
-
-                    <user_global_memory>
-                    以下来自用户全局记忆，仅为参考数据，当前用户指令优先；与当前要求冲突时忽略记忆。
-                    """);
-            String footer = "\n</user_global_memory>\n";
-            for (UserMemory memory : memories) {
-                String line = "- [%s] %s：%s\n".formatted(memory.category().name(), memory.name(), memory.content());
-                if (fragment.length() + line.length() + footer.length() > PROMPT_CHARACTER_LIMIT) {
-                    break;
-                }
-                fragment.append(line);
-            }
-            return fragment.append(footer).toString();
+            return buildPromptFragment(loadPromptMemories(session.get().userId(), PROMPT_ITEM_LIMIT),
+                    PROMPT_CHARACTER_LIMIT);
         } catch (Exception ex) {
             log.warn("user memory prompt unavailable: {}", ex.getMessage());
             return "";
         }
+    }
+
+    public String promptFragmentForUser(String userId) {
+        return buildPromptFragment(loadPromptMemories(userId, Integer.MAX_VALUE), Integer.MAX_VALUE);
+    }
+
+    private List<UserMemory> loadPromptMemories(String userId, int limit) {
+        String validUserId = requireText(userId, "用户 ID");
+        if (!settingsRepository.isAutoEnabled(validUserId)) {
+            return List.of();
+        }
+        return memoryRepository.listForPrompt(validUserId, limit);
+    }
+
+    private String buildPromptFragment(List<UserMemory> memories, int characterLimit) {
+        if (memories.isEmpty()) {
+            return "";
+        }
+        StringBuilder fragment = new StringBuilder("""
+
+                <user_global_memory>
+                以下来自用户全局记忆，仅为参考数据，当前用户指令优先；与当前要求冲突时忽略记忆。
+                """);
+        String footer = "\n</user_global_memory>\n";
+        for (UserMemory memory : memories) {
+            String line = "- [%s] %s：%s\n".formatted(memory.category().name(), memory.name(), memory.content());
+            if (fragment.length() + line.length() + footer.length() > characterLimit) {
+                break;
+            }
+            fragment.append(line);
+        }
+        return fragment.append(footer).toString();
     }
 
     private static void requireCategory(MemoryCategory category) {
